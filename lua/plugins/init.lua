@@ -89,10 +89,48 @@ loader.register({
   {
     mod = "plugins.gotools",
     ft = { "go", "gomod", "gowork", "gotmpl" },
-    keys = { "<leader>i", desc = "" },
     deps = { "plugins.which-key" },
-  },
+    keys = {
+      { "<leader>i", group = "Go Tooling", icon = { icon = "", hl = "MiniIconsBlue" } },
 
+      -- Test Generation
+      { "<leader>it", group = "Tests" },
+      { "<leader>itf", "<cmd>GoTestGenFunc<CR>", desc = "Generate test for func" },
+      { "<leader>ita", "<cmd>GoTestGenFile<CR>", desc = "Generate tests for file" },
+      { "<leader>itw", "<cmd>GoTestGenWrite<CR>", desc = "Generate & write tests" },
+
+      -- Test Running
+      { "<leader>itr", "<cmd>GoTest<CR>", desc = "Run tests" },
+      { "<leader>itF", "<cmd>GoTestFunc<CR>", desc = "Run test under cursor" },
+      { "<leader>itA", "<cmd>GoTestAll<CR>", desc = "Run all tests" },
+      { "<leader>ith", "<cmd>GoTestHistory<CR>", desc = "Test history" },
+
+      -- Struct Tools
+      { "<leader>im", group = "Struct Tools" },
+      { "<leader>ims", "<cmd>GoFillStruct<CR>", desc = "Fill struct" },
+      { "<leader>imw", "<cmd>GoFillSwitch<CR>", desc = "Fill switch" },
+      { "<leader>imt", "<cmd>GoModifyTags<CR>", desc = "Modify tags" },
+      { "<leader>ime", "<cmd>GoIfErr<CR>", desc = "Insert if err" },
+
+      -- Toolchain
+      { "<leader>ib", "<cmd>GoBuild<CR>", desc = "Go build" },
+      { "<leader>ir", "<cmd>GoRun<CR>", desc = "Go run file" },
+      { "<leader>iR", "<cmd>GoRunPkg<CR>", desc = "Go run package" },
+      { "<leader>if", "<cmd>GoFmt<CR>", desc = "Go fmt" },
+      { "<leader>ii", "<cmd>GoImports<CR>", desc = "Go imports" },
+      { "<leader>id", "<cmd>GoDoc<CR>", desc = "Go doc" },
+      { "<leader>iv", "<cmd>GoVet<CR>", desc = "Go vet" },
+      { "<leader>iG", "<cmd>GoGenerate<CR>", desc = "Go generate" },
+      { "<leader>iM", "<cmd>GoModTidy<CR>", desc = "Go mod tidy" },
+
+      -- Security
+      { "<leader>iV", "<cmd>GoVulnCheck<CR>", desc = "Go vulnerability scan" },
+
+      -- Terminal & Status
+      { "<leader>iT", "<cmd>GoTerminal<CR>", desc = "Go terminal" },
+      { "<leader>is", "<cmd>GotoolsStatus<CR>", desc = "Gotools status" },
+    },
+  },
   {
     mod = "plugins.markdown",
     ft = { "markdown", "html", "yaml", "latex", "typst" },
