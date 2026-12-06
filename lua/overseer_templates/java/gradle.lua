@@ -109,4 +109,32 @@ return {
     priority = 30,
     tags = { "java", "gradle", "build" },
   },
+  {
+    name = "gradle: dependencies",
+    builder = function()
+      return make_gradle_task({ "dependencies", "--configuration", "runtimeClasspath" }, "gradle dependencies", { "deps" })
+    end,
+    priority = 40,
+    tags = { "java", "gradle" },
+  },
+  {
+    name = "gradle: custom task...",
+    params = {
+      tasks = {
+        type = "string",
+        name = "Gradle tasks / args",
+        description = "e.g. clean test --info",
+        default = "clean build",
+      },
+    },
+    builder = function(params)
+      local args = vim.split(vim.trim(params.tasks or ""), "%s+", { trimempty = true })
+      if #args == 0 then
+        args = { "build" }
+      end
+      return make_gradle_task(args, "gradle " .. table.concat(args, " "), {}, { quickfix = true })
+    end,
+    priority = 50,
+    tags = { "java", "gradle" },
+  },
 }

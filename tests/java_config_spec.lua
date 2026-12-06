@@ -83,4 +83,49 @@ assert_ok(is_standalone, "Standalone .java filetype should match is_java")
 
 vim.fn.delete(tmp, "rf")
 
+-- 6. Verify custom.java_hover URI decoding, Treesitter summary, and formatting
+local java_hover = require("custom.java_hover")
+local sample_md = [[
+```java
+org.springframework.data.repository.CrudRepository<Book, Long>
+```
+Interface for generic CRUD operations on a repository for a specific type.
+
+* **Author:**
+  * Oliver Gierke
+  * Eberhard Wolff
+  * Jens Schauder
+Source: *[spring-data-commons-3.3.0.jar](jdt://contents/spring-data-commons-3.3.0.jar/org.springframework.data.repository/CrudRepository.java?=spring6/C:%5C/Users%5C/KoolAid%5C/.m2%5C/repository%5C/org%5C/springframework%5C/data%5C/spring-data-commons%5C/3.3.0%5C/spring-data-commons-3.3.0.jar=/maven.pomderived=/true=/=/javadoc_location=/jar:file:%5C/C:%5C/Users%5C/KoolAid%5C/.m2%5C/repository%5C/org%5C/springframework%5C/data%5C/spring-data-commons%5C/3.3.0%5C/spring-data-commons-3.3.0-javadoc.jar%5C!%5C/=/=/maven.groupId=/org.springframework.data=/=/maven.artifactId=/spring-data-commons=/=/maven.version=/3.3.0=/=/maven.scope=/compile=/=/maven.pomderived=/true=/%3Corg.springframework.data.repository%28CrudRepository.class#30)*
+]]
+
+local parsed = java_hover.parse_hover_markdown(sample_md)
+assert_ok(parsed.jdt_info ~= nil, "expected jdt_info parsed from Source line")
+assert_eq(parsed.jdt_info.artifact, "org.springframework.data:spring-data-commons:3.3.0", "expected Maven coordinates")
+assert_eq(parsed.jdt_info.scope, "compile", "expected Maven scope")
+assert_eq(parsed.jdt_info.line, 30, "expected line number 30")
+assert_eq(parsed.jdt_info.fqn, "org.springframework.data.repository.CrudRepository", "expected FQN")
+
+local sample_src = [[
+package org.springframework.data.repository;
+
+@NoRepositoryBean
+public interface CrudRepository<T, ID> extends Repository<T, ID> {
+  <S extends T> S save(S entity);
+  Optional<T> findById(ID id);
+  long count();
+  void deleteById(ID id);
+}
+]]
+local summary = java_hover.summarize_java_source(sample_src, "CrudRepository")
+assert_ok(summary ~= nil, "expected Treesitter Java summary")
+assert_eq(summary.kind, "interface", "expected interface kind")
+assert_eq(summary.total_members, 4, "expected 4 interface methods")
+assert_ok(summary.declaration:find("extends Repository<T, ID>", 1, true) ~= nil, "expected supertype in declaration")
+
+local formatted = table.concat(java_hover.format_enriched_hover(parsed, summary), "\n")
+assert_ok(not formatted:find("jdt://", 1, true), "raw jdt:// URI must not leak into formatted hover")
+assert_ok(formatted:find("org.springframework.data:spring-data-commons:3.3.0", 1, true) ~= nil, "Maven coords missing")
+assert_ok(formatted:find("Methods (4):", 1, true) ~= nil, "member summary missing")
+assert_ok(formatted:find("Optional<T> findById(ID id)", 1, true) ~= nil, "method signature missing")
+
 print("Java config tests passed")

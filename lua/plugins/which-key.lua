@@ -29,7 +29,7 @@ wk.setup({
     { "<leader>j", group = "Java", icon = { icon = " ", hl = "MiniIconsOrange" } },
     { "<leader>n", group = "Neovim", icon = { icon = " ", hl = "MiniIconsBlue" } },
     { "<leader>p", group = "Packages / Plugins", icon = { icon = "󰏖 ", hl = "MiniIconsGreen" } },
-    { "<leader>r", group = "Run / Server", icon = { icon = "󱂬 ", hl = "MiniIconsOrange" } },
+    { "<leader>r", group = "Run / Maven / Gradle", icon = { icon = "󱂬 ", hl = "MiniIconsOrange" } },
     { "<leader>s", group = "Search / Find", icon = { icon = "󰍉 ", hl = "MiniIconsYellow" } },
     { "<leader>z", group = "Terminal", icon = { icon = "󰆍 ", hl = "MiniIconsGrey" } },
     { "<leader>u", group = "Utility / Undo", icon = { icon = "󰕌 ", hl = "MiniIconsPurple" } },

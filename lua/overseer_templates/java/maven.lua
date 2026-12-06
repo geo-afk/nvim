@@ -93,6 +93,42 @@ return {
     tags = { "java", "maven", "build", "test" },
   },
   {
+    name = "mvn: clean compile",
+    builder = function()
+      return make_mvn_task({ "clean", "compile" }, "mvn clean compile", { "build" }, { quickfix = true })
+    end,
+    priority = 22,
+    tags = { "java", "maven", "build" },
+  },
+  {
+    name = "mvn: dependency:tree",
+    builder = function()
+      return make_mvn_task({ "dependency:tree" }, "mvn dependency:tree", { "deps" })
+    end,
+    priority = 40,
+    tags = { "java", "maven" },
+  },
+  {
+    name = "mvn: custom goal...",
+    params = {
+      goals = {
+        type = "string",
+        name = "Maven goals / args",
+        description = "e.g. clean package -DskipTests",
+        default = "clean test",
+      },
+    },
+    builder = function(params)
+      local args = vim.split(vim.trim(params.goals or ""), "%s+", { trimempty = true })
+      if #args == 0 then
+        args = { "compile" }
+      end
+      return make_mvn_task(args, "mvn " .. table.concat(args, " "), {}, { quickfix = true })
+    end,
+    priority = 50,
+    tags = { "java", "maven" },
+  },
+  {
     name = "mvn: spring-boot:run",
     builder = function()
       return make_mvn_task({ "spring-boot:run" }, "mvn spring-boot:run", { "run" })

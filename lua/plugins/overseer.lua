@@ -261,24 +261,149 @@ cmd("OverseerKillAll", function()
   vim.notify("All running tasks stopped.", vim.log.levels.INFO)
 end, { desc = "Stop all running overseer tasks" })
 
---- Language-specific template runners
-cmd("OverseerRunJava", function()
-  overseer.run_task({
-    tags = { "java" },
-  })
-end, { desc = "Run an overseer Java task" })
+--- Language-specific template runners & Maven/Gradle helpers
+local function run_tagged_tasks(tag, empty_msg)
+  local search_params = get_current_search_params()
+  require("overseer.template").list(search_params, function(templates)
+    local matched = vim.tbl_filter(function(t)
+      return not t.hide and t.tags and vim.tbl_contains(t.tags, tag)
+    end, templates)
+    if #matched == 0 then
+      vim.notify(empty_msg, vim.log.levels.WARN, { title = "Overseer" })
+      return
+    end
+    overseer.run_task({ search_params = search_params, tags = { tag } })
+  end)
+end
 
-cmd("OverseerRunMaven", function()
-  overseer.run_task({
-    tags = { "maven" },
-  })
-end, { desc = "Run an overseer Maven task" })
+local function run_named_task(name)
+  overseer.run_task({ name = name, autostart = true }, function(task)
+    if not task then
+      vim.notify("Task unavailable in this project: " .. name, vim.log.levels.WARN, { title = "Overseer" })
+    end
+  end)
+end
 
-cmd("OverseerRunGradle", function()
-  overseer.run_task({
-    tags = { "gradle" },
-  })
-end, { desc = "Run an overseer Gradle task" })
+local function detect_build_tool()
+  local detector = require("overseer_templates.detector")
+  local search_params = get_current_search_params()
+  local mvn_root = detector.get_maven_root(search_params)
+  if mvn_root and detector.get_maven_bin(mvn_root) then
+    return "maven", mvn_root
+  end
+  local gradle_root = detector.get_gradle_root(search_params)
+  if gradle_root and detector.get_gradle_bin(gradle_root) then
+    return "gradle", gradle_root
+  end
+  return nil, nil
+end
+
+local function has_spring_boot(tool, root)
+  if not root then
+    return false
+  end
+  local files = tool == "maven" and { "pom.xml" } or { "build.gradle", "build.gradle.kts" }
+  for _, name in ipairs(files) do
+    local p = vim.fs.joinpath(root, name)
+    if vim.uv.fs_stat(p) then
+      local ok_read, lines = pcall(vim.fn.readfile, p)
+      if ok_read and type(lines) == "table" then
+        local text = table.concat(lines, "\n")
+        if text:find("spring%-boot", 1) then
+          return true
+        end
+      end
+    end
+  end
+  return false
+end
+
+local function run_maven()
+  run_tagged_tasks("maven", "No Maven project (pom.xml/mvnw) or mvn binary found here")
+end
+
+local function run_gradle()
+  run_tagged_tasks("gradle", "No Gradle project (build.gradle/gradlew) or gradle binary found here")
+end
+
+local function run_java()
+  run_tagged_tasks("java", "No Java project or JDK runtime found here")
+end
+
+map("<leader>oj", run_java, "Overseer: Java tasks")
+map("<leader>om", run_maven, "Overseer: Maven tasks")
+map("<leader>og", run_gradle, "Overseer: Gradle tasks")
+
+map("<leader>rj", run_java, "Run: Java tasks")
+map("<leader>rm", run_maven, "Run: Maven tasks")
+map("<leader>rg", run_gradle, "Run: Gradle tasks")
+
+map("<leader>rb", function()
+  local tool = detect_build_tool()
+  if tool == "maven" then
+    run_named_task("mvn: compile")
+  elseif tool == "gradle" then
+    run_named_task("gradle: build")
+  else
+    run_named_task("java: javac compile & run")
+  end
+end, "Run: Build project (Maven/Gradle)")
+
+map("<leader>rt", function()
+  local tool = detect_build_tool()
+  if tool == "maven" then
+    run_named_task("mvn: test")
+  elseif tool == "gradle" then
+    run_named_task("gradle: test")
+  else
+    run_java()
+  end
+end, "Run: Test suite (Maven/Gradle)")
+
+map("<leader>rT", function()
+  local tool = detect_build_tool()
+  if tool == "maven" then
+    run_named_task("mvn: test (current class)")
+  elseif tool == "gradle" then
+    run_named_task("gradle: test (current class)")
+  else
+    run_java()
+  end
+end, "Run: Test current class (Maven/Gradle)")
+
+map("<leader>rr", function()
+  local tool, root = detect_build_tool()
+  if tool == "maven" then
+    if has_spring_boot("maven", root) then
+      run_named_task("mvn: spring-boot:run")
+    else
+      run_maven()
+    end
+  elseif tool == "gradle" then
+    if has_spring_boot("gradle", root) then
+      run_named_task("gradle: bootRun")
+    else
+      run_named_task("gradle: run")
+    end
+  else
+    run_named_task("java: run current file")
+  end
+end, "Run: Application / Spring Boot")
+
+map("<leader>rd", function()
+  local tool = detect_build_tool()
+  if tool == "maven" then
+    run_named_task("mvn: spring-boot:run (debug :5005)")
+  elseif tool == "gradle" then
+    run_named_task("gradle: bootRun (--debug-jvm)")
+  else
+    vim.notify("Debug server runner requires a Maven or Gradle project", vim.log.levels.WARN, { title = "Overseer" })
+  end
+end, "Run: Debug server (:5005)")
+
+cmd("OverseerRunJava", run_java, { desc = "Run an overseer Java task" })
+cmd("OverseerRunMaven", run_maven, { desc = "Run an overseer Maven task" })
+cmd("OverseerRunGradle", run_gradle, { desc = "Run an overseer Gradle task" })
 
 -- ---------------------------------------------------------------------------
 -- 8. Which-key documentation

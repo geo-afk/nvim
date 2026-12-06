@@ -70,6 +70,10 @@ local function setup_attach()
 
       if client:supports_method("textDocument/hover") then
         local function hover()
+          if #vim.lsp.get_clients({ bufnr = buf, name = "jdtls" }) > 0 then
+            require("custom.java_hover").hover(buf)
+            return
+          end
           vim.lsp.buf.hover({ border = "rounded", focusable = true })
         end
         vim.keymap.set("n", "<C-k>", hover, opts("LSP: Hover documentation"))
