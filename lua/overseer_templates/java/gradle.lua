@@ -5,18 +5,11 @@
 
 local detector = require("overseer_templates.detector")
 
-local gradle_problem_matcher = {
-  {
-    pattern = {
-      {
-        regexp = "^(.+%.java):(%d+): error: (.+)$",
-        file = 1,
-        line = 2,
-        message = 3,
-      },
-    },
-  },
-}
+local gradle_efm = table.concat({
+  "%f:%l: error: %m",
+  "%f:%l: warning: %m",
+  "%-G%.%#",
+}, ",")
 
 local function make_gradle_task(args, label, extra_tags, opts)
   opts = opts or {}
@@ -44,8 +37,13 @@ local function make_gradle_task(args, label, extra_tags, opts)
     "on_complete_dispose",
   }
   if opts.quickfix then
-    table.insert(components, 3, { "on_output_parse", problem_matcher = gradle_problem_matcher })
-    table.insert(components, 4, { "on_output_quickfix", open_on_exit = "failure", set_diagnostics = true })
+    table.insert(components, 3, {
+      "on_output_quickfix",
+      errorformat = gradle_efm,
+      items_only = true,
+      open_on_exit = "failure",
+      set_diagnostics = true,
+    })
   end
 
   return {

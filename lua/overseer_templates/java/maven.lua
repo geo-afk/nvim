@@ -5,19 +5,13 @@
 
 local detector = require("overseer_templates.detector")
 
-local maven_problem_matcher = {
-  {
-    pattern = {
-      {
-        regexp = "^%[ERROR%] ([^:]+):%[(%d+),(%d+)%] (.+)$",
-        file = 1,
-        line = 2,
-        column = 3,
-        message = 4,
-      },
-    },
-  },
-}
+local maven_efm = table.concat({
+  "[ERROR] /%f:[%l\\,%c] %m",
+  "[ERROR] %f:[%l\\,%c] %m",
+  "[WARNING] /%f:[%l\\,%c] %m",
+  "[WARNING] %f:[%l\\,%c] %m",
+  "%-G%.%#",
+}, ",")
 
 local function make_mvn_task(args, label, extra_tags, opts)
   opts = opts or {}
@@ -45,8 +39,13 @@ local function make_mvn_task(args, label, extra_tags, opts)
     "on_complete_dispose",
   }
   if opts.quickfix then
-    table.insert(components, 3, { "on_output_parse", problem_matcher = maven_problem_matcher })
-    table.insert(components, 4, { "on_output_quickfix", open_on_exit = "failure", set_diagnostics = true })
+    table.insert(components, 3, {
+      "on_output_quickfix",
+      errorformat = maven_efm,
+      items_only = true,
+      open_on_exit = "failure",
+      set_diagnostics = true,
+    })
   end
 
   return {
