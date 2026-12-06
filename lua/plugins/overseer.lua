@@ -1,7 +1,7 @@
 -- =============================================================================
 -- lua/plugins/overseer.lua
 -- Production-grade overseer.nvim configuration using vim.pack (Neovim 0.12+)
--- Target stack: Python · Go · JavaScript · TypeScript · Angular · Node.js · C/C++
+-- Target stack: Java (Maven / Gradle / JDK)
 -- OS: Windows
 -- =============================================================================
 
@@ -262,35 +262,23 @@ cmd("OverseerKillAll", function()
 end, { desc = "Stop all running overseer tasks" })
 
 --- Language-specific template runners
-cmd("OverseerRunGo", function()
+cmd("OverseerRunJava", function()
   overseer.run_task({
-    tags = { "go" },
+    tags = { "java" },
   })
-end, { desc = "Run an overseer Go task" })
+end, { desc = "Run an overseer Java task" })
 
-cmd("OverseerRunPython", function()
+cmd("OverseerRunMaven", function()
   overseer.run_task({
-    tags = { "python" },
+    tags = { "maven" },
   })
-end, { desc = "Run an overseer Python task" })
+end, { desc = "Run an overseer Maven task" })
 
-cmd("OverseerRunNode", function()
+cmd("OverseerRunGradle", function()
   overseer.run_task({
-    tags = { "node" },
+    tags = { "gradle" },
   })
-end, { desc = "Run an overseer Node/TS task" })
-
-cmd("OverseerRunAngular", function()
-  overseer.run_task({
-    tags = { "angular" },
-  })
-end, { desc = "Run an overseer Angular task" })
-
-cmd("OverseerRunCpp", function()
-  overseer.run_task({
-    tags = { "cpp", "c", "mingw" },
-  })
-end, { desc = "Run an overseer C/C++ (MinGW) task" })
+end, { desc = "Run an overseer Gradle task" })
 
 -- ---------------------------------------------------------------------------
 -- 8. Which-key documentation

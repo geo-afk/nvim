@@ -54,11 +54,7 @@ local function setup_attach()
         return { buffer = buf, desc = desc }
       end
 
-      require("config.lsp.setup.ts_keymap").setup(buf, client)
-      require("config.lsp.setup.go").goSemanticToken(client)
-      require("config.lsp.setup.ts").ts_setup(client)
-      require("config.lsp.setup.angular").setup(client)
-      require("config.lsp.setup.clangd").setup(buf, client)
+      require("config.lsp.setup.java").setup(buf, client)
 
       -- Navigation (grn/gra/grr/gri/K are Neovim defaults; extras below)
       if client:supports_method("textDocument/definition") then
@@ -202,26 +198,17 @@ local function setup_attach()
 end
 
 -- ── Server configurations ─────────────────────────────────────────────────────
+-- Note: jdtls is started per-project by plugins.jdtls (via nvim-jdtls).
 M.servers = {
-  gopls = "go",
-  html = "html",
-  cssls = "cssls",
+  lemminx = "lemminx",
   jsonls = "jsonls",
   sqls = "sqls",
   lua_ls = "lua_ls",
   codebook = "codebook",
   typos_lsp = "typos_lsp",
   just_lsp = "just_lsp",
-  vtsls = "vtsls",
   yamlls = "yamlls",
-  biome = "biome",
-  angularls = "angularls",
-  tailwindcss = "tailwindcss",
-
-  -- Add these two:
-  docker_language_server = "docker-language-server", -- Mason name
-  clangd = "clangd",
-  pyright = "pyright",
+  docker_language_server = "docker-language-server",
 }
 
 local function get_capabilities()

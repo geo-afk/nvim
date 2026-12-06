@@ -1,22 +1,16 @@
 -- =============================================================================
--- plugins/treesitter.lua · nvim-treesitter
+-- plugins/treesitter.lua · nvim-treesitter (Java + config formats)
 -- =============================================================================
 
 local parsers = {
+  "java",
+  "javadoc",
+  "xml",
+  "groovy",
+  "properties",
   "lua",
-  "typescript",
-  "tsx",
-  "javascript",
-  "go",
-  "gomod",
-  "gowork",
-  "gotmpl",
   "json",
-  -- "jsonc",
-  "html",
   "yaml",
-  "css",
-  "scss",
   "markdown",
   "markdown_inline",
   "regex",
@@ -27,73 +21,34 @@ local parsers = {
   "sql",
   "bash",
   "dotenv",
-  "angular",
-  "python",
 }
 
 local ft_to_lang = {
-  javascriptreact = "tsx",
-  typescriptreact = "tsx",
   dotenv = "bash",
+  jproperties = "properties",
+  gradle = "groovy",
 }
 
 local handled_filetypes = {
-  angular = true,
-  python = true,
+  java = true,
+  xml = true,
+  groovy = true,
+  gradle = true,
+  properties = true,
+  jproperties = true,
   yaml = true,
   bash = true,
-  css = true,
   dotenv = true,
-  go = true,
-  gomod = true,
-  gowork = true,
-  gotmpl = true,
-  html = true,
-  javascript = true,
-  javascriptreact = true,
   json = true,
-  -- jsonc = true,
   lua = true,
   markdown = true,
   query = true,
   regex = true,
-  scss = true,
   sh = true,
   sql = true,
   toml = true,
-  typescript = true,
-  typescriptreact = true,
   vim = true,
 }
-
-local ok_utils, utils = pcall(require, "utils")
-utils = ok_utils and utils or {}
-
-local function get_buf_path(bufnr)
-  return vim.api.nvim_buf_get_name(bufnr)
-end
-
-local function should_use_angular(bufnr)
-  local path = get_buf_path(bufnr)
-  if path == "" then
-    return false
-  end
-
-  if type(utils.should_use_angular_parser) ~= "function" then
-    return false
-  end
-
-  local ok, result = pcall(utils.should_use_angular_parser, path)
-  return ok and result or false
-end
-
-local function resolve_lang(bufnr, ft)
-  if ft == "html" and should_use_angular(bufnr) then
-    return "angular"
-  end
-
-  return ft_to_lang[ft] or ft
-end
 
 local function has_query(lang, query_name)
   local ok, query = pcall(vim.treesitter.query.get, lang, query_name)
@@ -145,57 +100,20 @@ local function handle_buffer(bufnr)
     return
   end
 
-  local lang = resolve_lang(bufnr, ft)
+  local lang = ft_to_lang[ft] or ft
   start_treesitter(bufnr, lang)
 end
 
 vim.api.nvim_create_autocmd("FileType", {
   group = group,
-  pattern = {
-    "angular",
-    "python",
-    "bash",
-    "css",
-    "dotenv",
-    "go",
-    "gomod",
-    "gowork",
-    "gotmpl",
-    "html",
-    "javascript",
-    "javascriptreact",
-    "json",
-    "jsonc",
-    "lua",
-    "markdown",
-    "query",
-    "regex",
-    "scss",
-    "sh",
-    "sql",
-    "toml",
-    "typescript",
-    "typescriptreact",
-    "vim",
-  },
+  pattern = vim.tbl_keys(handled_filetypes),
   callback = function(ev)
     handle_buffer(ev.buf)
   end,
-})
-
-vim.api.nvim_create_autocmd({ "BufReadPost", "BufNewFile" }, {
-  group = group,
-  pattern = { "*.component.html", "*.html" },
-  callback = function(ev)
-    handle_buffer(ev.buf)
-  end,
-  desc = "Apply Angular Treesitter parser or fallback",
 })
 
 -- If this module was loaded by the loader's FileType trigger, the current
 -- buffer's FileType event has already fired before the autocmd above exists.
--- Apply once immediately so the first buffer opened from the explorer is not
--- missed.
 if vim.api.nvim_get_current_buf() ~= 0 then
   handle_buffer(vim.api.nvim_get_current_buf())
 end

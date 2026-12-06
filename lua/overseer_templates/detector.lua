@@ -1,12 +1,42 @@
 -- =============================================================================
 -- lua/overseer_templates/detector.lua
--- Centralized project and language runtime detection for Overseer task runners.
--- Ensures runner options only appear when inside a project for that runner/language.
+-- Centralized Java project and build-tool detection for Overseer task runners.
 -- =============================================================================
 
 local M = {}
 
 local home_dir = vim.fs.normalize(vim.fn.expand("~"))
+
+local JAVA_MARKERS = {
+  "mvnw",
+  "mvnw.cmd",
+  "gradlew",
+  "gradlew.bat",
+  "pom.xml",
+  "build.gradle",
+  "build.gradle.kts",
+  "settings.gradle",
+  "settings.gradle.kts",
+}
+
+local MAVEN_MARKERS = {
+  "pom.xml",
+  "mvnw",
+  "mvnw.cmd",
+}
+
+local GRADLE_MARKERS = {
+  "build.gradle",
+  "build.gradle.kts",
+  "settings.gradle",
+  "settings.gradle.kts",
+  "gradlew",
+  "gradlew.bat",
+}
+
+local function is_windows()
+  return vim.uv.os_uname().sysname:lower():find("windows", 1, true) ~= nil
+end
 
 ---Resolve effective directory to search (from opts, active buffer, or cwd)
 ---@param opts? overseer.SearchParams
@@ -42,7 +72,6 @@ function M.find_root(start_dir, markers)
   end
   start_dir = vim.fs.normalize(start_dir)
 
-  -- Stop searching upwards once we hit the git root or user home directory
   local git_root = vim.fs.root(start_dir, { ".git" })
   local stop_dir = git_root or home_dir
 
@@ -56,7 +85,6 @@ function M.find_root(start_dir, markers)
 
   if #found > 0 then
     local root = vim.fs.normalize(vim.fs.dirname(found[1]))
-    -- If marker was only found in user's root home dir (~), do not treat home as project root
     if root == home_dir and start_dir ~= home_dir then
       return nil
     end
@@ -66,134 +94,77 @@ function M.find_root(start_dir, markers)
   return nil
 end
 
--- ── 1. Go Project Detection ──────────────────────────────────────────────────
-function M.is_go(opts)
-  if vim.fn.executable("go") == 0 then
-    return false, nil
-  end
+---Detect whether the current buffer/directory belongs to a Java project or file.
+---@param opts? overseer.SearchParams
+---@return boolean matched
+---@return string|nil root_dir
+function M.is_java(opts)
   local dir = M.get_dir(opts)
   local ft = M.get_filetype(opts)
-  local root = M.find_root(dir, { "go.mod", "go.work" })
+  local root = M.find_root(dir, JAVA_MARKERS)
   if root then
     return true, root
   end
-  if ft == "go" or ft == "gomod" or ft == "gowork" then
+  if ft == "java" or ft == "xml" or ft == "groovy" or ft == "gradle" then
     return true, dir
   end
   local buf = vim.api.nvim_buf_get_name(0)
-  if buf:match("%.go$") then
+  if buf:match("%.java$") then
     return true, dir
   end
   return false, nil
 end
 
--- ── 2. Python Project Detection ──────────────────────────────────────────────
-local PYTHON_MARKERS = {
-  "pyproject.toml",
-  "setup.py",
-  "setup.cfg",
-  "requirements.txt",
-  "Pipfile",
-  "poetry.lock",
-  "manage.py",
-  ".python-version",
-  "tox.ini",
-  "pytest.ini",
-}
-
-function M.is_python(opts)
-  local dir = M.get_dir(opts)
-  local ft = M.get_filetype(opts)
-  local root = M.find_root(dir, PYTHON_MARKERS)
-  if root then
-    return true, root
-  end
-  if ft == "python" then
-    return true, dir
-  end
-  local buf = vim.api.nvim_buf_get_name(0)
-  if buf:match("%.py$") then
-    return true, dir
-  end
-  return false, nil
+---@param opts? overseer.SearchParams
+---@return string|nil
+function M.get_maven_root(opts)
+  return M.find_root(M.get_dir(opts), MAVEN_MARKERS)
 end
 
----Find the preferred python executable: virtualenv if present, otherwise system python
----@param root? string
----@return string
-function M.get_python_bin(root)
-  root = root or vim.fn.getcwd()
-  local candidates = {
-    root .. "/.venv/Scripts/python.exe",
-    root .. "/venv/Scripts/python.exe",
-    root .. "/env/Scripts/python.exe",
-    root .. "/.venv/bin/python",
-    root .. "/venv/bin/python",
-  }
-  for _, path in ipairs(candidates) do
-    if vim.uv.fs_stat(path) then
-      return path
+---@param opts? overseer.SearchParams
+---@return string|nil
+function M.get_gradle_root(opts)
+  return M.find_root(M.get_dir(opts), GRADLE_MARKERS)
+end
+
+---@param root string
+---@return string|nil
+function M.get_maven_bin(root)
+  if is_windows() then
+    local wrapper = vim.fs.joinpath(root, "mvnw.cmd")
+    if vim.uv.fs_stat(wrapper) then
+      return wrapper
+    end
+  else
+    local wrapper = vim.fs.joinpath(root, "mvnw")
+    if vim.uv.fs_stat(wrapper) then
+      return wrapper
     end
   end
-  if vim.fn.executable("python") == 1 then
-    return "python"
-  elseif vim.fn.executable("python3") == 1 then
-    return "python3"
-  elseif vim.fn.executable("py") == 1 then
-    return "py"
+  if vim.fn.executable("mvn") == 1 then
+    return "mvn"
   end
-  return "python"
+  return nil
 end
 
--- ── 3. Angular Project Detection ─────────────────────────────────────────────
-function M.is_angular(opts)
-  local dir = M.get_dir(opts)
-  local root = M.find_root(dir, { "angular.json" })
-  if root and (vim.fn.executable("ng") == 1 or vim.fn.executable("npx") == 1) then
-    return true, root
-  end
-  return false, nil
-end
-
--- ── 4. Node / TypeScript Detection ───────────────────────────────────────────
-function M.is_node(opts)
-  local dir = M.get_dir(opts)
-  local ft = M.get_filetype(opts)
-  local root = M.find_root(dir, { "package.json" })
-  if root then
-    return true, root
-  end
-  if ft == "javascript" or ft == "typescript" or ft == "javascriptreact" or ft == "typescriptreact" then
-    return true, dir
-  end
-  return false, nil
-end
-
--- ── 5. C / C++ Detection ─────────────────────────────────────────────────────
-function M.is_cpp(opts)
-  local dir = M.get_dir(opts)
-  local ft = M.get_filetype(opts)
-  local root = M.find_root(dir, { "CMakeLists.txt", "compile_commands.json" })
-  if root then
-    return true, root
-  end
-  if ft == "c" or ft == "cpp" then
-    return true, dir
-  end
-  local buf = vim.api.nvim_buf_get_name(0)
-  if buf:match("%.c$") or buf:match("%.cpp$") or buf:match("%.cc$") or buf:match("%.h$") or buf:match("%.hpp$") then
-    return true, dir
-  end
-  local make_root = M.find_root(dir, { "Makefile", "makefile", "GNUmakefile" })
-  if make_root then
-    local c_files = vim.fs.find(function(name)
-      return name:match("%.c$") or name:match("%.cpp$") or name:match("%.cc$") or name:match("%.h$")
-    end, { path = make_root, limit = 1, type = "file" })
-    if #c_files > 0 then
-      return true, make_root
+---@param root string
+---@return string|nil
+function M.get_gradle_bin(root)
+  if is_windows() then
+    local wrapper = vim.fs.joinpath(root, "gradlew.bat")
+    if vim.uv.fs_stat(wrapper) then
+      return wrapper
+    end
+  else
+    local wrapper = vim.fs.joinpath(root, "gradlew")
+    if vim.uv.fs_stat(wrapper) then
+      return wrapper
     end
   end
-  return false, nil
+  if vim.fn.executable("gradle") == 1 then
+    return "gradle"
+  end
+  return nil
 end
 
 return M

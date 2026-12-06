@@ -1,9 +1,10 @@
 -- =============================================================================
 --  plugins/mason.lua  ·  Mason + mason-lspconfig + mason-tool-installer
 --
---  Server list and mason package names sourced from the user's lsp.lua.
+--  Java-focused toolchain: jdtls, java-debug-adapter, java-test,
+--  google-java-format, checkstyle, lemminx, plus supporting config LSPs.
 --  mason.nvim handles download/installation; vim.lsp.config/enable() (0.12)
---  handles the runtime wiring (see config/lsp.lua).
+--  and nvim-jdtls handle runtime wiring.
 -- =============================================================================
 
 vim.pack.add({
@@ -14,35 +15,24 @@ vim.pack.add({
 
 -- vim.lsp server name -> Mason package name
 local lsp_to_mason = {
+  jdtls = "jdtls",
+  lemminx = "lemminx",
   lua_ls = "lua-language-server",
-  angularls = "angular-language-server",
-  emmet_language_server = "emmet-language-server",
-  vtsls = "vtsls",
-  gopls = "gopls",
-  html = "html-lsp",
-  cssls = "css-lsp",
+  jsonls = "json-lsp",
+  yamlls = "yaml-language-server",
   sqls = "sqls",
-  tailwindcss = "tailwindcss-language-server",
   codebook = "codebook",
   marksman = "marksman",
-  jsonls = "json-lsp",
   just_lsp = "just-lsp",
   typos_lsp = "typos-lsp",
-  clangd = "clangd",
-  pyright = "pyright",
 }
 
 local mason_tools = {
-  "gofumpt",
-  "goimports",
-  "golines",
-  "staticcheck",
-  "gomodifytags",
-  "biome",
-  "prettierd",
+  "java-debug-adapter",
+  "java-test",
+  "google-java-format",
+  "checkstyle",
   "stylua",
-  "ruff",
-  "cpptools",
 }
 
 local ensure_installed = {}
@@ -86,8 +76,7 @@ vim.keymap.set("n", "<leader>pm", "<cmd>Mason<CR>", { desc = "Mason UI" })
 
 local mlsp_ok, mason_lspconfig = pcall(require, "mason-lspconfig")
 if mlsp_ok then
-  -- Installation only. config.lsp is the single owner of runtime
-  -- vim.lsp.config()/vim.lsp.enable() calls.
+  -- Installation only. config.lsp and plugins.jdtls own runtime LSP wiring.
   mason_lspconfig.setup({ automatic_enable = false })
 end
 

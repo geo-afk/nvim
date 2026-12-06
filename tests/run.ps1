@@ -18,12 +18,11 @@ $suites = @(
   "tests/explorer_search_spec.lua"
   "tests/explorer_ui_spec.lua"
   "tests/folding_spec.lua"
-  "tests/angular_lsp_spec.lua"
+  "tests/java_config_spec.lua"
   "tests/sqls_spec.lua"
   "tests/lightbulb_spec.lua"
   "tests/autoclose_quote_check.lua"
   "tests/pack_lock_spec.lua"
-  "tests/go_performance_spec.lua"
 )
 
 try {

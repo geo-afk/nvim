@@ -76,13 +76,20 @@ local function wrap_linter_parser(name)
   linter._range_sanitized = true
 end
 
+local function find_checkstyle_config(bufnr)
+  local name = vim.api.nvim_buf_get_name(bufnr)
+  local start = name ~= "" and vim.fs.dirname(name) or vim.fn.getcwd()
+  local found = vim.fs.find({
+    "checkstyle.xml",
+    "config/checkstyle/checkstyle.xml",
+    ".checkstyle.xml",
+  }, { upward = true, path = start, type = "file", limit = 1 })
+  return found[1]
+end
+
 -- ── Linters by filetype ───────────────────────────────────────────────────────
 lint.linters_by_ft = {
   sql = { "sqruff" },
-  html = { "htmlhint" },
-  typescript = { "biomejs" },
-  javascript = { "biomejs" },
-  python = { "ruff" },
 }
 
 -- ── Custom linter args ────────────────────────────────────────────────────────
@@ -98,11 +105,8 @@ if lint.linters.sqruff then
   }
 end
 
-for _, linter_names in pairs(lint.linters_by_ft) do
-  for _, name in ipairs(linter_names) do
-    wrap_linter_parser(name)
-  end
-end
+wrap_linter_parser("sqruff")
+wrap_linter_parser("checkstyle")
 
 -- ── Debounce helper ───────────────────────────────────────────────────────────
 local function debounce(ms, fn)
@@ -131,7 +135,17 @@ local function run_lint()
     return
   end
 
-  local ok2, err = pcall(lint.try_lint)
+  local ft = vim.bo.filetype
+  local linters = nil
+  if ft == "java" and vim.fn.executable("checkstyle") == 1 then
+    local cfg = find_checkstyle_config(vim.api.nvim_get_current_buf())
+    if cfg and lint.linters.checkstyle then
+      lint.linters.checkstyle.config_file = cfg
+      linters = { "checkstyle" }
+    end
+  end
+
+  local ok2, err = pcall(lint.try_lint, linters)
   if not ok2 then
     vim.notify("nvim-lint: " .. err, vim.log.levels.ERROR)
   end

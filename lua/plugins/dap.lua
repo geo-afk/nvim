@@ -1,6 +1,6 @@
 -- lua/plugins/dap.lua
 -- nvim-dap configuration using vim.pack (Neovim 0.12+)
--- Stack: Go · Node.js · TypeScript · Angular · Windows
+-- Stack: Java (nvim-jdtls + java-debug-adapter + java-test) · Windows
 
 -- ---------------------------------------------------------------------------
 -- 1. Packages
@@ -9,8 +9,6 @@ vim.pack.add({
   { src = "https://github.com/mfussenegger/nvim-dap" },
   { src = "https://github.com/rcarriga/nvim-dap-ui" },
   { src = "https://github.com/theHamsta/nvim-dap-virtual-text" },
-  { src = "https://github.com/leoluz/nvim-dap-go" },
-  { src = "https://github.com/mxsdev/nvim-dap-vscode-js" },
   { src = "https://github.com/nvim-telescope/telescope-dap.nvim" },
 })
 
@@ -28,10 +26,7 @@ require("dap.signs").setup()
 -- ---------------------------------------------------------------------------
 -- 3. Adapter + configuration modules
 -- ---------------------------------------------------------------------------
-require("dap.go")
-require("dap.node")
-require("dap.angular")
-require("dap.cpp")
+require("dap.java")
 
 -- ---------------------------------------------------------------------------
 -- 4. .vscode/launch.json auto-loader
@@ -233,8 +228,7 @@ local wk_ok, wk = pcall(require, "which-key")
 if wk_ok then
   wk.add({
     { "<leader>d", group = "Debug" },
-    { "<leader>dg", group = "Go" },
-    { "<leader>da", group = "Angular" },
+    { "<leader>dj", group = "Java" },
     { "<leader>dt", group = "Telescope" },
   })
 end

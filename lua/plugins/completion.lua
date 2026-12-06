@@ -281,8 +281,8 @@ blink.setup({
       end
       return { "lsp", "path", "snippets", "buffer" }
     end,
-    -- gomod/gowork omit snippets; lua uses lazydev + lsp with full treesitter comment gating.
-    -- go and gotmpl naturally inherit default() with full treesitter comment gating.
+    -- lua uses lazydev + lsp with full treesitter comment gating.
+    -- java and other filetypes naturally inherit default() with comment gating.
     per_filetype = {
       lua = function()
         local ok2, node = pcall(vim.treesitter.get_node)
@@ -291,29 +291,11 @@ blink.setup({
         end
         return { "lazydev", "lsp", "path", "snippets", "buffer" }
       end,
-      gomod = { "lsp", "path", "buffer" },
-      gowork = { "lsp", "path", "buffer" },
-      -- HTML template completions for JS/TS string-component files.
-      javascript = { inherit_defaults = true, "html_template" },
-      javascriptreact = { inherit_defaults = true, "html_template" },
-      typescript = { inherit_defaults = true, "html_template" },
-      typescriptreact = { inherit_defaults = true, "html_template" },
     },
     providers = {
       buffer = { name = "buffer", max_items = 4, score_offset = -2 },
       lazydev = { name = "LazyDev", module = "lazydev.integrations.blink", score_offset = 100 },
       snippets = { name = "snippets", score_offset = -5 },
-      -- Injected HTML template completions (populated by custom.template.completion).
-      html_template = {
-        name = "html_template",
-        module = "custom.template.completion",
-        score_offset = 10,
-        -- Only fires when cursor is inside an HTML template string.
-        enabled = function()
-          local ok, tmpl = pcall(require, "custom.template")
-          return ok and tmpl.get_html_buf() ~= nil
-        end,
-      },
     },
   },
 
