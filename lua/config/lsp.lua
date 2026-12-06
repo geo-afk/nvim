@@ -131,7 +131,7 @@ local function setup_attach()
       end
 
       -- [0.12-new] Document colour decorations (Restricted for performance)
-      local color_fts = { css = true, scss = true, html = true, typescriptreact = true, javascriptreact = true }
+      local color_fts = { css = true, scss = true, less = true, html = true, typescriptreact = true, javascriptreact = true }
       if client:supports_method("textDocument/documentColor") and color_fts[vim.bo[buf].filetype] then
         pcall(vim.lsp.document_color.enable, true, buf, { style = "background" })
       end
@@ -205,6 +205,7 @@ end
 M.servers = {
   gopls = "go",
   html = "html",
+  cssls = "cssls",
   jsonls = "jsonls",
   sqls = "sqls",
   lua_ls = "lua_ls",
