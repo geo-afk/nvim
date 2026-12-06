@@ -202,6 +202,16 @@ loader.register({
     },
   },
 
+  -- Context-aware Maven/Gradle/Java keymaps.
+  {
+    mod = "custom.java_build",
+    defer = true,
+    deps = { "plugins.which-key" },
+    config = function(java_build)
+      java_build.setup()
+    end,
+  },
+
   -- Workspace Manager.
 
   {

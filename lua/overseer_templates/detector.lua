@@ -6,6 +6,7 @@
 local M = {}
 
 local home_dir = vim.fs.normalize(vim.fn.expand("~"))
+local build_cache = {}
 
 local JAVA_MARKERS = {
   "mvnw",
@@ -125,6 +126,43 @@ end
 ---@return string|nil
 function M.get_gradle_root(opts)
   return M.find_root(M.get_dir(opts), GRADLE_MARKERS)
+end
+
+---Clear cached build-tool detection results (called on DirChanged / build-file save).
+function M.clear_cache()
+  build_cache = {}
+end
+
+---Detect active Java/Maven/Gradle state for the current buffer/directory (cached by dir+ft).
+---@param opts? overseer.SearchParams
+---@return { is_java: boolean, has_maven: boolean, has_gradle: boolean, maven_root: string|nil, gradle_root: string|nil }
+function M.detect_state(opts)
+  local dir = M.get_dir(opts)
+  local ft = M.get_filetype(opts)
+  local buf = vim.api.nvim_buf_get_name(0)
+  local is_java_file = ft == "java" or buf:match("%.java$") ~= nil
+  local cache_key = dir .. "|" .. (is_java_file and "1" or "0")
+
+  local cached = build_cache[cache_key]
+  if cached then
+    return cached
+  end
+
+  local maven_root = M.find_root(dir, MAVEN_MARKERS)
+  local gradle_root = M.find_root(dir, GRADLE_MARKERS)
+  local has_maven = maven_root ~= nil
+  local has_gradle = gradle_root ~= nil
+  local is_java = has_maven or has_gradle or is_java_file
+
+  local state = {
+    is_java = is_java,
+    has_maven = has_maven,
+    has_gradle = has_gradle,
+    maven_root = maven_root,
+    gradle_root = gradle_root,
+  }
+  build_cache[cache_key] = state
+  return state
 end
 
 ---@param root string

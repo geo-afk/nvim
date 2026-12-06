@@ -326,19 +326,17 @@ local function run_gradle()
   run_tagged_tasks("gradle", "No Gradle project (build.gradle/gradlew) or gradle binary found here")
 end
 
+local M = {}
+
 local function run_java()
   run_tagged_tasks("java", "No Java project or JDK runtime found here")
 end
 
-map("<leader>oj", run_java, "Overseer: Java tasks")
-map("<leader>om", run_maven, "Overseer: Maven tasks")
-map("<leader>og", run_gradle, "Overseer: Gradle tasks")
+M.run_java = run_java
+M.run_maven = run_maven
+M.run_gradle = run_gradle
 
-map("<leader>rj", run_java, "Run: Java tasks")
-map("<leader>rm", run_maven, "Run: Maven tasks")
-map("<leader>rg", run_gradle, "Run: Gradle tasks")
-
-map("<leader>rb", function()
+function M.build()
   local tool = detect_build_tool()
   if tool == "maven" then
     run_named_task("mvn: compile")
@@ -347,9 +345,9 @@ map("<leader>rb", function()
   else
     run_named_task("java: javac compile & run")
   end
-end, "Run: Build project (Maven/Gradle)")
+end
 
-map("<leader>rt", function()
+function M.test()
   local tool = detect_build_tool()
   if tool == "maven" then
     run_named_task("mvn: test")
@@ -358,9 +356,9 @@ map("<leader>rt", function()
   else
     run_java()
   end
-end, "Run: Test suite (Maven/Gradle)")
+end
 
-map("<leader>rT", function()
+function M.test_class()
   local tool = detect_build_tool()
   if tool == "maven" then
     run_named_task("mvn: test (current class)")
@@ -369,9 +367,9 @@ map("<leader>rT", function()
   else
     run_java()
   end
-end, "Run: Test current class (Maven/Gradle)")
+end
 
-map("<leader>rr", function()
+function M.run_app()
   local tool, root = detect_build_tool()
   if tool == "maven" then
     if has_spring_boot("maven", root) then
@@ -388,9 +386,9 @@ map("<leader>rr", function()
   else
     run_named_task("java: run current file")
   end
-end, "Run: Application / Spring Boot")
+end
 
-map("<leader>rd", function()
+function M.debug_server()
   local tool = detect_build_tool()
   if tool == "maven" then
     run_named_task("mvn: spring-boot:run (debug :5005)")
@@ -399,7 +397,7 @@ map("<leader>rd", function()
   else
     vim.notify("Debug server runner requires a Maven or Gradle project", vim.log.levels.WARN, { title = "Overseer" })
   end
-end, "Run: Debug server (:5005)")
+end
 
 cmd("OverseerRunJava", run_java, { desc = "Run an overseer Java task" })
 cmd("OverseerRunMaven", run_maven, { desc = "Run an overseer Maven task" })
@@ -414,3 +412,5 @@ if wk_ok then
     { "<leader>o", group = "Tasks (Overseer)" },
   })
 end
+
+return M

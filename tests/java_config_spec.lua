@@ -128,4 +128,52 @@ assert_ok(formatted:find("org.springframework.data:spring-data-commons:3.3.0", 1
 assert_ok(formatted:find("Methods (4):", 1, true) ~= nil, "member summary missing")
 assert_ok(formatted:find("Optional<T> findById(ID id)", 1, true) ~= nil, "method signature missing")
 
+-- 7. Verify custom.java_build auto-detects Maven vs Gradle and hides inactive build tool keys
+local java_build = require("custom.java_build")
+local tmp_build = vim.fn.tempname()
+local mvn_proj = tmp_build .. "/mvn_only"
+local gradle_proj = tmp_build .. "/gradle_only"
+local plain_dir = tmp_build .. "/plain"
+vim.fn.mkdir(mvn_proj, "p")
+vim.fn.mkdir(gradle_proj, "p")
+vim.fn.mkdir(plain_dir, "p")
+vim.fn.writefile({ "<project/>" }, mvn_proj .. "/pom.xml")
+vim.fn.writefile({ "plugins { id 'java' }" }, gradle_proj .. "/build.gradle")
+
+local function has_nmap(lhs)
+  local norm = vim.api.nvim_replace_termcodes(lhs, true, false, true)
+  for _, m in ipairs(vim.api.nvim_get_keymap("n")) do
+    if m.lhs == norm or m.lhs == lhs then
+      return true
+    end
+  end
+  return false
+end
+
+local old_leader = vim.g.mapleader
+vim.g.mapleader = " "
+
+java_build.sync({ force = true, search_params = { dir = mvn_proj, filetype = "java" } })
+assert_ok(has_nmap("<leader>rm"), "Maven keymap <leader>rm should exist in Maven project")
+assert_ok(has_nmap("<leader>om"), "Maven keymap <leader>om should exist in Maven project")
+assert_ok(not has_nmap("<leader>rg"), "Gradle keymap <leader>rg must be hidden in Maven project")
+assert_ok(not has_nmap("<leader>og"), "Gradle keymap <leader>og must be hidden in Maven project")
+assert_ok(has_nmap("<leader>rd"), "Debug server keymap <leader>rd should exist in Maven project")
+
+java_build.sync({ force = true, search_params = { dir = gradle_proj, filetype = "java" } })
+assert_ok(has_nmap("<leader>rg"), "Gradle keymap <leader>rg should exist in Gradle project")
+assert_ok(has_nmap("<leader>og"), "Gradle keymap <leader>og should exist in Gradle project")
+assert_ok(not has_nmap("<leader>rm"), "Maven keymap <leader>rm must be hidden in Gradle project")
+assert_ok(not has_nmap("<leader>om"), "Maven keymap <leader>om must be hidden in Gradle project")
+assert_ok(has_nmap("<leader>rd"), "Debug server keymap <leader>rd should exist in Gradle project")
+
+java_build.sync({ force = true, search_params = { dir = plain_dir, filetype = "lua" } })
+assert_ok(not has_nmap("<leader>rm"), "Maven keymap <leader>rm must be hidden in non-Java dir")
+assert_ok(not has_nmap("<leader>rg"), "Gradle keymap <leader>rg must be hidden in non-Java dir")
+assert_ok(not has_nmap("<leader>rr"), "Run keymap <leader>rr must be hidden in non-Java dir")
+assert_ok(not has_nmap("<leader>rd"), "Debug keymap <leader>rd must be hidden in non-Java dir")
+
+vim.g.mapleader = old_leader
+vim.fn.delete(tmp_build, "rf")
+
 print("Java config tests passed")
