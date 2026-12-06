@@ -29,7 +29,7 @@ return {
     end
 
     local maven_root = detector.get_maven_root(opts)
-    if maven_root and detector.get_maven_bin(maven_root) then
+    if maven_root then
       local ok, m = pcall(require, "overseer_templates.java.maven")
       if ok then
         add(m)
@@ -37,7 +37,7 @@ return {
     end
 
     local gradle_root = detector.get_gradle_root(opts)
-    if gradle_root and detector.get_gradle_bin(gradle_root) then
+    if gradle_root then
       local ok, m = pcall(require, "overseer_templates.java.gradle")
       if ok then
         add(m)

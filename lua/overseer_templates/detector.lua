@@ -165,44 +165,60 @@ function M.detect_state(opts)
   return state
 end
 
----@param root string
----@return string|nil
-function M.get_maven_bin(root)
+local function find_windows_tool(bin_name, wrapper_name, root)
   if is_windows() then
-    local wrapper = vim.fs.joinpath(root, "mvnw.cmd")
+    local wrapper = vim.fs.joinpath(root, wrapper_name .. ".cmd")
     if vim.uv.fs_stat(wrapper) then
       return wrapper
+    end
+    local bat_wrapper = vim.fs.joinpath(root, wrapper_name .. ".bat")
+    if vim.uv.fs_stat(bat_wrapper) then
+      return bat_wrapper
     end
   else
-    local wrapper = vim.fs.joinpath(root, "mvnw")
+    local wrapper = vim.fs.joinpath(root, wrapper_name)
     if vim.uv.fs_stat(wrapper) then
       return wrapper
     end
   end
-  if vim.fn.executable("mvn") == 1 then
-    return "mvn"
+
+  if vim.fn.executable(bin_name) == 1 then
+    return bin_name
   end
+
+  if is_windows() then
+    local local_app = vim.env.LOCALAPPDATA or ""
+    local user_profile = vim.env.USERPROFILE or ""
+    local candidates = {}
+    for _, ext in ipairs({ ".cmd", ".bat", ".exe" }) do
+      if local_app ~= "" then
+        candidates[#candidates + 1] = vim.fs.joinpath(local_app, "mise", "shims", bin_name .. ext)
+      end
+      if user_profile ~= "" then
+        candidates[#candidates + 1] = vim.fs.joinpath(user_profile, "scoop", "shims", bin_name .. ext)
+      end
+      candidates[#candidates + 1] = vim.fs.joinpath("C:/ProgramData/chocolatey/bin", bin_name .. ext)
+    end
+    for _, p in ipairs(candidates) do
+      if vim.uv.fs_stat(p) then
+        return p
+      end
+    end
+  end
+
   return nil
 end
 
 ---@param root string
 ---@return string|nil
+function M.get_maven_bin(root)
+  return find_windows_tool("mvn", "mvnw", root)
+end
+
+---@param root string
+---@return string|nil
 function M.get_gradle_bin(root)
-  if is_windows() then
-    local wrapper = vim.fs.joinpath(root, "gradlew.bat")
-    if vim.uv.fs_stat(wrapper) then
-      return wrapper
-    end
-  else
-    local wrapper = vim.fs.joinpath(root, "gradlew")
-    if vim.uv.fs_stat(wrapper) then
-      return wrapper
-    end
-  end
-  if vim.fn.executable("gradle") == 1 then
-    return "gradle"
-  end
-  return nil
+  return find_windows_tool("gradle", "gradlew", root)
 end
 
 return M

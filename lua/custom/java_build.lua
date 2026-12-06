@@ -177,6 +177,10 @@ function M.setup()
     group = aug,
     pattern = { "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts" },
     callback = function()
+      local ok_ov, ov = pcall(require, "overseer")
+      if ok_ov and type(ov.clear_task_cache) == "function" then
+        pcall(ov.clear_task_cache)
+      end
       M.sync({ force = true })
     end,
   })

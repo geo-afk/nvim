@@ -22,7 +22,15 @@ local maven_problem_matcher = {
 local function make_mvn_task(args, label, extra_tags, opts)
   opts = opts or {}
   local root = detector.get_maven_root() or vim.fn.getcwd()
-  local bin = detector.get_maven_bin(root) or "mvn"
+  local bin = detector.get_maven_bin(root)
+  if not bin then
+    vim.notify(
+      "Maven executable not found (no mvnw.cmd in project and `mvn` not on PATH)",
+      vim.log.levels.WARN,
+      { title = "Maven" }
+    )
+    bin = "mvn"
+  end
   local cmd = { bin }
   vim.list_extend(cmd, args)
 

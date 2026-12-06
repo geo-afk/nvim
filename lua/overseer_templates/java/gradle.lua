@@ -21,7 +21,15 @@ local gradle_problem_matcher = {
 local function make_gradle_task(args, label, extra_tags, opts)
   opts = opts or {}
   local root = detector.get_gradle_root() or vim.fn.getcwd()
-  local bin = detector.get_gradle_bin(root) or "gradle"
+  local bin = detector.get_gradle_bin(root)
+  if not bin then
+    vim.notify(
+      "Gradle executable not found (no gradlew.bat in project and `gradle` not on PATH)",
+      vim.log.levels.WARN,
+      { title = "Gradle" }
+    )
+    bin = "gradle"
+  end
   local cmd = { bin, "--console=plain" }
   vim.list_extend(cmd, args)
 

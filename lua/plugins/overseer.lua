@@ -27,10 +27,9 @@ end
 overseer.setup({
   -- ── Strategy ─────────────────────────────────────────────────────────────
   strategy = {
-    "toggleterm",
-    direction = "float",
-    auto_scroll = true,
-    quit_on_exit = "never",
+    "jobstart",
+    use_terminal = true,
+    preserve_output = false,
   },
 
   auto_detect_success_color = true,
@@ -272,7 +271,15 @@ local function run_tagged_tasks(tag, empty_msg)
       vim.notify(empty_msg, vim.log.levels.WARN, { title = "Overseer" })
       return
     end
-    overseer.run_task({ search_params = search_params, tags = { tag } })
+    overseer.run_task({
+      search_params = search_params,
+      tags = { tag },
+      first = false,
+    }, function(task)
+      if task then
+        overseer.run_action(task, "open float")
+      end
+    end)
   end)
 end
 
@@ -280,7 +287,9 @@ local function run_named_task(name)
   overseer.run_task({ name = name, autostart = true }, function(task)
     if not task then
       vim.notify("Task unavailable in this project: " .. name, vim.log.levels.WARN, { title = "Overseer" })
+      return
     end
+    overseer.run_action(task, "open float")
   end)
 end
 
