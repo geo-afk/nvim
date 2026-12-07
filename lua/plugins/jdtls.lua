@@ -63,6 +63,7 @@ vim.api.nvim_create_user_command("JavaInfo", function()
     "  lombok    : " .. tostring(paths.lombok_jar or "not found"),
     "  DAP debug : " .. (paths.has_debug and "ready" or "missing (java-debug-adapter)"),
     "  Test run  : " .. (paths.has_test and "ready" or "missing (java-test)"),
+    "  Spring    : " .. (paths.has_spring_boot and "ready" or "missing (vscode-spring-boot-tools)"),
     "  Bundles   : " .. tostring(#paths.bundles),
     "  JDKs      :",
   }

@@ -110,6 +110,10 @@
       "rev": "f6cb57c342268177f719acc3968b9d8de3ecc969",
       "src": "https://github.com/sphamba/smear-cursor.nvim"
     },
+    "spring-boot.nvim": {
+      "rev": "9880be48170a21d97444b1eba75853fd3bad33c3",
+      "src": "https://github.com/JavaHello/spring-boot.nvim"
+    },
     "telescope-dap.nvim": {
       "rev": "783366bd6c1e7fa0a5c59c07db37f49c805a28df",
       "src": "https://github.com/nvim-telescope/telescope-dap.nvim"

@@ -176,4 +176,27 @@ assert_ok(not has_nmap("<leader>rd"), "Debug keymap <leader>rd must be hidden in
 vim.g.mapleader = old_leader
 vim.fn.delete(tmp_build, "rf")
 
+-- 8. Verify Spring Boot helper detection and bundle wiring
+assert_ok(java_utils.is_spring_boot_config_file("src/main/resources/application.yml"), "application.yml should match")
+assert_ok(java_utils.is_spring_boot_config_file("src/main/resources/application-dev.yaml"), "application-dev.yaml should match")
+assert_ok(java_utils.is_spring_boot_config_file("src/main/resources/application.properties"), "application.properties should match")
+assert_ok(java_utils.is_spring_boot_config_file("config/bootstrap-prod.yml"), "bootstrap-prod.yml should match")
+assert_ok(java_utils.is_spring_boot_config_file("config/bootstrap.properties"), "bootstrap.properties should match")
+assert_ok(not java_utils.is_spring_boot_config_file("docker-compose.yml"), "docker-compose.yml must not match")
+assert_ok(not java_utils.is_spring_boot_config_file("gradle.properties"), "gradle.properties must not match")
+assert_ok(not java_utils.is_spring_boot_config_file("application-notes/readme.yml"), "parent dir must not trigger match")
+
+local sb_paths = java_utils.get_spring_boot_paths()
+assert_ok(type(sb_paths) == "table" and type(sb_paths.bundles) == "table", "get_spring_boot_paths should return a table with bundles")
+
+local jdtls_paths = java_utils.get_jdtls_paths()
+if sb_paths.ls_path and #sb_paths.bundles > 0 then
+  assert_ok(jdtls_paths.has_spring_boot, "get_jdtls_paths should report has_spring_boot when Mason package is installed")
+  local bundle_set = {}
+  for _, b in ipairs(jdtls_paths.bundles) do
+    bundle_set[vim.fs.basename(b)] = true
+  end
+  assert_ok(bundle_set["jdt-ls-extension.jar"], "jdtls bundles should include Spring Boot jdt-ls-extension.jar")
+end
+
 print("Java config tests passed")

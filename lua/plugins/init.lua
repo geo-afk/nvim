@@ -78,10 +78,19 @@ loader.register({
   { mod = "plugins.rainbow", defer = true, deps = { "plugins.treesitter" } },
   { mod = "plugins.lazydev", ft = "lua" },
   {
+    mod = "plugins.spring-boot",
+    ft = { "java", "yaml", "jproperties" },
+    cmd = { "SpringBoot" },
+    deps = { "config.lsp", "plugins.completion", "plugins.which-key" },
+    keys = {
+      { "<leader>js", desc = "Spring Boot symbols" },
+    },
+  },
+  {
     mod = "plugins.jdtls",
     ft = "java",
     cmd = { "JavaInfo" },
-    deps = { "config.lsp", "plugins.completion", "plugins.dap", "plugins.which-key" },
+    deps = { "config.lsp", "plugins.completion", "plugins.dap", "plugins.which-key", "plugins.spring-boot" },
     keys = {
       { "<leader>j", group = "Java", icon = { icon = " ", hl = "MiniIconsOrange" } },
       { "<leader>jo", desc = "Organize imports" },
@@ -95,6 +104,7 @@ loader.register({
       { "<leader>jw", desc = "Wipe workspace & restart" },
       { "<leader>jt", desc = "Debug/run nearest test" },
       { "<leader>jT", desc = "Debug/run test class" },
+      { "<leader>js", desc = "Spring Boot symbols" },
     },
   },
   {

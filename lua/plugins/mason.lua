@@ -16,6 +16,7 @@ vim.pack.add({
 -- vim.lsp server name -> Mason package name
 local lsp_to_mason = {
   jdtls = "jdtls",
+  spring_boot = "vscode-spring-boot-tools",
   lemminx = "lemminx",
   lua_ls = "lua-language-server",
   jsonls = "json-lsp",

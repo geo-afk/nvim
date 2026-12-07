@@ -37,6 +37,14 @@ local EXCLUDED_TEST_JARS = {
   ["jacocoagent.jar"] = true,
 }
 
+local SPRING_BOOT_BUNDLE_JARS = {
+  ["io.projectreactor.reactor-core.jar"] = true,
+  ["org.reactivestreams.reactive-streams.jar"] = true,
+  ["jdt-ls-commons.jar"] = true,
+  ["jdt-ls-extension.jar"] = true,
+  ["sts-gradle-tooling.jar"] = true,
+}
+
 local cached_jdks = nil
 
 local function is_dir(path)
@@ -267,12 +275,99 @@ function M.get_mason_pkg_dir(pkg_name)
   return nil
 end
 
----Collect Mason paths for jdtls, lombok, java-debug-adapter, and java-test.
+---Resolve Mason root directory (respects $MASON, falls back to stdpath("data")/mason).
+---@return string
+local function mason_root_dir()
+  if vim.env.MASON and vim.env.MASON ~= "" and is_dir(vim.env.MASON) then
+    return vim.fs.normalize(vim.env.MASON)
+  end
+  return vim.fs.normalize(vim.fs.joinpath(vim.fn.stdpath("data"), "mason"))
+end
+
+---Resolve Mason paths for vscode-spring-boot-tools (language server + jdtls extension jars).
+---@return { pkg_dir: string|nil, ls_path: string|nil, bundles: string[] }
+function M.get_spring_boot_paths()
+  local mason_root = mason_root_dir()
+  local pkg_dir = M.get_mason_pkg_dir("vscode-spring-boot-tools")
+  local share_dir = vim.fs.joinpath(mason_root, "share", "vscode-spring-boot-tools")
+
+  local ls_path = nil
+  -- Prefer the package's extension/language-server jar because Spring Tools 2.x
+  -- uses a thin exec jar whose MANIFEST Class-Path resolves relative `lib/*.jar`
+  -- siblings that Mason's share/ copy omits.
+  if pkg_dir then
+    local jars = vim.fn.glob(
+      vim.fs.joinpath(pkg_dir, "extension", "language-server", "spring-boot-language-server*.jar"),
+      false,
+      true
+    )
+    if type(jars) == "table" and jars[1] and jars[1] ~= "" then
+      ls_path = vim.fs.normalize(jars[1])
+    end
+  end
+  if not ls_path then
+    local share_jar = vim.fs.joinpath(share_dir, "language-server.jar")
+    if is_file(share_jar) then
+      ls_path = vim.fs.normalize(share_jar)
+    end
+  end
+
+  local bundles = {}
+  local seen = {}
+  local function collect_jars(dir)
+    if not is_dir(dir) then
+      return
+    end
+    local jars = vim.fn.glob(vim.fs.joinpath(dir, "*.jar"), false, true)
+    if type(jars) ~= "table" then
+      return
+    end
+    for _, jar in ipairs(jars) do
+      local norm = vim.fs.normalize(jar)
+      local fname = vim.fs.basename(norm)
+      if SPRING_BOOT_BUNDLE_JARS[fname] and not seen[norm] then
+        seen[norm] = true
+        bundles[#bundles + 1] = norm
+      end
+    end
+  end
+
+  collect_jars(vim.fs.joinpath(share_dir, "jdtls"))
+  if #bundles == 0 then
+    collect_jars(vim.fs.joinpath(share_dir, "jars"))
+  end
+  if #bundles == 0 and pkg_dir then
+    collect_jars(vim.fs.joinpath(pkg_dir, "extension", "jars"))
+  end
+
+  return {
+    pkg_dir = pkg_dir,
+    ls_path = ls_path,
+    bundles = bundles,
+  }
+end
+
+---Whether `filename` is a Spring Boot application/bootstrap config file (.yml/.yaml/.properties).
+---@param filename string|nil
+---@return boolean
+function M.is_spring_boot_config_file(filename)
+  if not filename or filename == "" then
+    return false
+  end
+  local name = vim.fs.basename(filename)
+  return name:match("^application.*%.ya?ml$") ~= nil
+    or name:match("^bootstrap.*%.ya?ml$") ~= nil
+    or name:match("^application.*%.properties$") ~= nil
+    or name:match("^bootstrap.*%.properties$") ~= nil
+end
+
+---Collect Mason paths for jdtls, lombok, java-debug-adapter, java-test, and Spring Boot extensions.
 ---@return table
 function M.get_jdtls_paths()
   local jdtls_dir = M.get_mason_pkg_dir("jdtls")
   local debug_dir = M.get_mason_pkg_dir("java-debug-adapter")
   local test_dir = M.get_mason_pkg_dir("java-test")
+  local spring_boot = M.get_spring_boot_paths()
 
   local launcher_jar = nil
   local config_dir = nil
@@ -329,6 +424,10 @@ function M.get_jdtls_paths()
     end
   end
 
+  for _, jar in ipairs(spring_boot.bundles) do
+    add_bundle(jar)
+  end
+
   return {
     jdtls_dir = jdtls_dir,
     launcher_jar = launcher_jar,
@@ -337,6 +436,7 @@ function M.get_jdtls_paths()
     bundles = bundles,
     has_debug = debug_dir ~= nil,
     has_test = test_dir ~= nil,
+    has_spring_boot = spring_boot.ls_path ~= nil and #spring_boot.bundles > 0,
   }
 end
 
