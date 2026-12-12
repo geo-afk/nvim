@@ -262,16 +262,21 @@ function M.setup_lsps()
     capabilities = get_capabilities(),
   })
 
+  -- Configure every server first, then enable them in one call: each
+  -- vim.lsp.enable() re-runs FileType handling for all open buffers.
+  local names = {}
   for key, value in pairs(M.servers) do
     local ok, config = pcall(require, "config.lsp.servers." .. value)
 
     if ok then
       vim.lsp.config(key, config)
-      vim.lsp.enable(key, true)
+      names[#names + 1] = key
     else
       vim.notify("Failed to load LSP config  " .. key .. ": " .. tostring(config), vim.log.levels.WARN)
     end
   end
+  table.sort(names)
+  vim.lsp.enable(names, true)
 
 end
 -- ── Utility commands ──────────────────────────────────────────────────────────

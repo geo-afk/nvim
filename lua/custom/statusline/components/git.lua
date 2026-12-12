@@ -82,7 +82,36 @@ local function parse_status(raw)
   return added, modified, removed
 end
 
-local function refresh(cwd)
+local refresh
+
+-- Spawning git costs a few ms of main-thread time on Windows; before the
+-- first screen, queue the request and run it on the first tick after
+-- VimEnter (the result arrives asynchronously either way).
+local pending_cwds = nil
+local function refresh_after_enter(cwd)
+  if not pending_cwds then
+    pending_cwds = {}
+    vim.api.nvim_create_autocmd("VimEnter", {
+      once = true,
+      callback = function()
+        vim.schedule(function()
+          local cwds = pending_cwds
+          pending_cwds = nil
+          for c in pairs(cwds) do
+            refresh(c)
+          end
+        end)
+      end,
+    })
+  end
+  pending_cwds[cwd] = true
+end
+
+refresh = function(cwd)
+  if vim.v.vim_did_enter == 0 then
+    refresh_after_enter(cwd)
+    return
+  end
   local entry = M.cache[cwd]
   local now = uv.now()
   if entry and entry.ts and (now - entry.ts) < REFRESH_THROTTLE_MS then

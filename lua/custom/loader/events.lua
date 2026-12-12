@@ -18,6 +18,30 @@ local state = require("custom.loader.state")
 -- Registered batch groups: group_key -> { augroup_name, subscriber_list }
 local _groups = {}
 
+-- Modules whose trigger fired before VimEnter but asked (spec.after_enter)
+-- to stay off the first screen: loaded on the first tick after VimEnter.
+local _after_enter = nil
+
+local function load_after_enter(mod, trigger)
+  if not _after_enter then
+    _after_enter = {}
+    vim.api.nvim_create_autocmd("VimEnter", {
+      once = true,
+      callback = function()
+        vim.schedule(function()
+          local queued = _after_enter
+          _after_enter = nil
+          local core = require("custom.loader.core")
+          for _, item in ipairs(queued) do
+            core.load(item.mod, { trigger = item.trigger .. " (after VimEnter)" })
+          end
+        end)
+      end,
+    })
+  end
+  _after_enter[#_after_enter + 1] = { mod = mod, trigger = trigger }
+end
+
 -- ── Internal ──────────────────────────────────────────────────────────────────
 
 local function group_key(events, pattern)
@@ -67,9 +91,14 @@ local function make_group(events, pattern)
       -- and drop out. Tear down only once nothing is left to retry.
       local retry = {}
       for _, mod in ipairs(group.mods) do
-        core.load(mod, { trigger = ev.event })
-        if modules.get_state(mod) == modules.S.SKIPPED then
-          retry[#retry + 1] = mod
+        local spec = modules.get(mod)
+        if spec and spec.after_enter and vim.v.vim_did_enter == 0 then
+          load_after_enter(mod, ev.event)
+        else
+          core.load(mod, { trigger = ev.event })
+          if modules.get_state(mod) == modules.S.SKIPPED then
+            retry[#retry + 1] = mod
+          end
         end
       end
       group.mods = retry

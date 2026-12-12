@@ -31,20 +31,6 @@ local function safe_call(fn, label)
   end
 end
 
-local function flush_list(list, label)
-  -- Snapshot + clear before iteration so callbacks can enqueue more items safely.
-  local items = {}
-  for i = 1, #list do
-    items[i] = list[i]
-    list[i] = nil
-  end
-  for i = 1, #items do
-    if type(items[i]) == "function" then
-      safe_call(items[i], label)
-    end
-  end
-end
-
 -- ── Idle loader ───────────────────────────────────────────────────────────────
 
 local function idle_tick()
@@ -106,19 +92,37 @@ function M.schedule_idle(fn)
   M._setup_idle_loader()
 end
 
---- Arm the deferred timer. Call this once from the VimEnter callback.
---- After the timer fires, idle-loader setup is attempted automatically.
+--- Start draining the deferred queue. Call this once from the VimEnter
+--- callback.  Items run one per event-loop tick (so keystrokes and redraws
+--- interleave with setup), starting `defer_timeout` ms later, or on the next
+--- tick when it is 0.  When the queue is empty the idle loader is armed and
+--- `User LoaderDeferredDone` fires.
 function M.flush_deferred()
   if _deferred_armed then
     return
   end
   _deferred_armed = true
-  local timeout = require("custom.loader.state").config.defer_timeout
-  vim.defer_fn(function()
-    flush_list(_deferred, "deferred")
-    M._setup_idle_loader()
+
+  local function step()
+    local fn = table.remove(_deferred, 1)
+    if fn ~= nil then
+      if type(fn) == "function" then
+        safe_call(fn, "deferred")
+      end
+      vim.schedule(step)
+      return
+    end
     _deferred_armed = false
-  end, timeout)
+    M._setup_idle_loader()
+    pcall(vim.api.nvim_exec_autocmds, "User", { pattern = "LoaderDeferredDone", modeline = false })
+  end
+
+  local timeout = require("custom.loader.state").config.defer_timeout or 0
+  if timeout > 0 then
+    vim.defer_fn(step, timeout)
+  else
+    vim.schedule(step)
+  end
 end
 
 -- ── Introspection ─────────────────────────────────────────────────────────────

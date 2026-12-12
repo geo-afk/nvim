@@ -25,22 +25,40 @@ luasnip.config.setup({
 })
 
 -- ── Load snippet collections ──────────────────────────────────────────────────
-pcall(require("luasnip.loaders.from_vscode").lazy_load, {
-  exclude = vim.g.vscode_snippets_exclude or {},
-})
+-- Reading friendly-snippets' manifest costs ~70 ms; snippets are only needed
+-- in Insert mode, so load the collections once, on the first InsertEnter or
+-- the first idle moment (CursorHold), whichever comes first.
+local collections_loaded = false
+local function load_collections()
+  if collections_loaded then
+    return
+  end
+  collections_loaded = true
 
-if vim.g.vscode_snippets_path and vim.g.vscode_snippets_path ~= "" then
   pcall(require("luasnip.loaders.from_vscode").lazy_load, {
-    paths = vim.g.vscode_snippets_path,
+    exclude = vim.g.vscode_snippets_exclude or {},
+  })
+
+  if vim.g.vscode_snippets_path and vim.g.vscode_snippets_path ~= "" then
+    pcall(require("luasnip.loaders.from_vscode").lazy_load, {
+      paths = vim.g.vscode_snippets_path,
+    })
+  end
+
+  pcall(require("luasnip.loaders.from_snipmate").lazy_load, {
+    paths = vim.g.snipmate_snippets_path or "",
+  })
+
+  pcall(require("luasnip.loaders.from_lua").lazy_load, {
+    paths = vim.g.lua_snippets_path or "",
   })
 end
 
-pcall(require("luasnip.loaders.from_snipmate").lazy_load, {
-  paths = vim.g.snipmate_snippets_path or "",
-})
-
-pcall(require("luasnip.loaders.from_lua").lazy_load, {
-  paths = vim.g.lua_snippets_path or "",
+vim.api.nvim_create_autocmd({ "InsertEnter", "CursorHold" }, {
+  group = vim.api.nvim_create_augroup("LuaSnipCollections", { clear = true }),
+  once = true,
+  callback = load_collections,
+  desc = "LuaSnip: load snippet collections on first use",
 })
 
 -- ── Unlink snippet session on InsertLeave ────────────────────────────────────

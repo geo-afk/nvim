@@ -48,7 +48,8 @@
 ---@class LoaderSpec
 ---@field mod string Fully-qualified Lua module name (e.g. "config.options", "plugins.telescope")
 ---@field priority? LoaderPriority Load priority: "critical" loads synchronously during bootstrap, "high"|"normal"|"low" defer (default "normal")
----@field defer? boolean Load asynchronously after VimEnter
+---@field defer? boolean Load asynchronously after VimEnter.  With triggers: also load in the deferred phase (triggers still load it earlier if hit)
+---@field after_enter? boolean If a trigger fires before VimEnter, load on the first tick after VimEnter instead (keeps the first screen free of it)
 ---@field idle? boolean Load during CursorHold idle time
 ---@field event? string|string[] Autocmd event or list of events (e.g. "LspAttach", "BufReadPost", "InsertEnter")
 ---@field ft? string|string[] Filetype or list of filetypes that trigger module load (e.g. "lua", "go")
@@ -211,7 +212,7 @@ function M.bootstrap()
       -- Critical modules still load during bootstrap even when they expose
       -- command/key stubs for metadata or replay.
       critical[#critical + 1] = mod
-    elseif has_trigger then
+    elseif has_trigger and not spec.defer then
       -- Trigger-only modules load on demand. idle is not both/or: trigger
       -- always wins, so flag it if a spec set both (likely a mistake).
       if spec.idle then
@@ -248,11 +249,18 @@ function M.bootstrap()
   if #deferred > 0 or #idle > 0 then
     local function on_vimenter()
       if #deferred > 0 then
-        scheduler.schedule_deferred(function()
-          core.load_batch(deferred, { trigger = "deferred", continue_on_error = true })
-        end)
+        -- One queue item per module: each loads in its own tick (core.load
+        -- resolves dependencies itself, and errors are contained per item).
+        for _, mod in ipairs(deferred) do
+          local m = mod
+          scheduler.schedule_deferred(function()
+            core.load(m, { trigger = "deferred" })
+          end)
+        end
         scheduler.flush_deferred()
-        -- Idle setup is triggered inside flush_deferred → process_deferred.
+        -- Idle setup and User LoaderDeferredDone follow when the queue drains.
+      else
+        scheduler.flush_deferred() -- still signal LoaderDeferredDone
       end
       -- If there are only idle items (no deferred), set them up directly.
       if #idle > 0 then

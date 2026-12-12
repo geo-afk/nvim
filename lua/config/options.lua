@@ -136,6 +136,15 @@ opt.synmaxcol = 300
 
 -- ── Clipboard ────────────────────────────────────────────────────────────────
 if not vim.env.SSH_TTY then
+  -- Provider detection probes clipboard tools along every PATH entry (~70 ms
+  -- here, right before the first screen).  Windows builds ship win32yank
+  -- next to nvim.exe, which detection would pick anyway: name it directly.
+  if vim.g.clipboard == nil and fn.has("win32") == 1 then
+    local bundled = vim.fs.joinpath(vim.fs.dirname(vim.v.progpath), "win32yank.exe")
+    if vim.uv.fs_stat(bundled) then
+      vim.g.clipboard = "win32yank"
+    end
+  end
   opt.clipboard = "unnamedplus"
 end
 
@@ -144,6 +153,87 @@ opt.messagesopt = "hit-enter,history:500,progress:c"
 
 -- ── 'exrc' (project-local config) ────────────────────────────────────────────
 opt.exrc = true
+
+-- ── Python 3 provider ────────────────────────────────────────────────────────
+-- ftplugin/python.vim calls has('python3'); its detection runs every python on
+-- PATH synchronously (~0.9 s here: the PATH pythons are Store stubs).  A
+-- background probe after startup caches the answer per PATH; later starts use
+-- it: "none" disables the provider (what detection would conclude anyway),
+-- "ok" names the interpreter so detection skips the search.  The probe re-runs
+-- every start, so installing pynvim is picked up on the next start.
+do
+  local cache = vim.fs.joinpath(fn.stdpath("cache"), "python3-provider")
+  local path_key = fn.sha256(vim.env.PATH or "")
+  if vim.g.python3_host_prog == nil and vim.g.loaded_python3_provider == nil then
+    local f = io.open(cache, "r")
+    if f then
+      local key, state, exe = (f:read("*a") or ""):match("^(%x+)\t(%a+)\t?(.*)$")
+      f:close()
+      if key == path_key then
+        if state == "none" then
+          vim.g.loaded_python3_provider = 0
+        elseif state == "ok" and exe ~= "" and vim.uv.fs_stat(exe) then
+          vim.g.python3_host_prog = exe
+        end
+      end
+    end
+  end
+
+  local function probe()
+    local candidates = {}
+    for _, name in ipairs({ "python3", "python" }) do
+      local exe = fn.exepath(name)
+      if exe ~= "" then
+        candidates[#candidates + 1] = exe
+      end
+    end
+    local function write(state, exe)
+      pcall(function()
+        local out = assert(io.open(cache, "w"))
+        out:write(path_key .. "\t" .. state .. "\t" .. (exe or ""))
+        out:close()
+      end)
+    end
+    local function try(i)
+      local exe = candidates[i]
+      if not exe then
+        write("none")
+        return
+      end
+      vim.system({ exe, "-c", "import pynvim" }, { timeout = 10000 }, function(res)
+        if res.code == 0 then
+          write("ok", exe)
+        else
+          try(i + 1)
+        end
+      end)
+    end
+    try(1)
+  end
+
+  vim.api.nvim_create_autocmd("User", {
+    pattern = "LoaderDeferredDone",
+    once = true,
+    callback = function()
+      vim.defer_fn(probe, 3000)
+    end,
+  })
+end
+
+-- ── Deferred builtin plugins ─────────────────────────────────────────────────
+-- matchit (~5.6 ms) is not needed for the first screen; load it once deferred
+-- setup has finished.  Until then `%` uses the builtin pair jumping.
+if vim.g.loaded_matchit == nil then
+  vim.g.loaded_matchit = 1
+  vim.api.nvim_create_autocmd("User", {
+    pattern = "LoaderDeferredDone",
+    once = true,
+    callback = function()
+      vim.g.loaded_matchit = nil
+      pcall(vim.cmd.packadd, "matchit")
+    end,
+  })
+end
 
 -- ── Misc ─────────────────────────────────────────────────────────────────────
 opt.mouse = "a"
@@ -171,8 +261,34 @@ opt.shellquote = ""
 opt.shellxquote = ""
 opt.shellxescape = ""
 
-local powershell = fn.executable("pwsh") == 1 and "pwsh"
-  or (fn.executable("powershell") == 1 and "powershell" or nil)
+-- executable() walks every PATH entry × PATHEXT (~22 ms for "pwsh" here), so
+-- the choice is cached per PATH: one small read + one stat on later starts.
+local function detect_powershell()
+  local cache = vim.fs.joinpath(fn.stdpath("cache"), "shell-choice")
+  local path_key = fn.sha256(vim.env.PATH or "")
+  local f = io.open(cache, "r")
+  if f then
+    local key, name, exe = (f:read("*a") or ""):match("^(%x+)\t([%w_]+)\t(.+)$")
+    f:close()
+    if key == path_key and exe and vim.uv.fs_stat(exe) then
+      return name
+    end
+  end
+  for _, name in ipairs({ "pwsh", "powershell" }) do
+    local exe = fn.exepath(name)
+    if exe ~= "" then
+      pcall(function()
+        local out = assert(io.open(cache, "w"))
+        out:write(path_key .. "\t" .. name .. "\t" .. exe)
+        out:close()
+      end)
+      return name
+    end
+  end
+  return nil
+end
+
+local powershell = detect_powershell()
 
 if powershell then
   opt.shell = powershell

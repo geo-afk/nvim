@@ -11,6 +11,49 @@
 --   6. ui       – visual / UX layer (ui2, winborder, statusline …)
 -- =============================================================================
 
+-- ── Phase 0: startup infrastructure ──────────────────────────────────────────
+-- Must run before any real `require` or libuv work.
+
+-- Bytecode cache first, so every module below (the loader included) is read
+-- from stdpath("cache")/luac instead of being parsed from source.
+vim.loader.enable()
+vim.g.loader_bytecache_enabled = true -- custom.loader skips its own enable()
+
+-- Startup bytecode pack: answers this start's requires from one file instead
+-- of one luac file per module (see lua/custom/loader/pack.lua).
+require("custom.loader.pack").enable()
+
+-- libuv reads UV_THREADPOOL_SIZE once, when the pool starts (default 4).
+if not vim.env.UV_THREADPOOL_SIZE then
+  vim.uv.os_setenv("UV_THREADPOOL_SIZE", tostring(math.max(4, math.min(vim.uv.available_parallelism(), 16))))
+end
+
+-- Almost nothing allocated on the way to the first screen is garbage yet:
+-- pause the collector and resume it once deferred setup is done
+-- (User LoaderDeferredDone), with fallbacks so it can never stay paused.
+do
+  local resumed = false
+  local function resume_gc()
+    if not resumed then
+      resumed = true
+      collectgarbage("restart")
+    end
+  end
+  vim.api.nvim_create_autocmd("User", { pattern = "LoaderDeferredDone", once = true, callback = resume_gc })
+  vim.api.nvim_create_autocmd("VimEnter", {
+    once = true,
+    callback = function()
+      vim.defer_fn(resume_gc, 3000) -- deferred setup never reported done
+    end,
+  })
+  vim.defer_fn(function()
+    if vim.v.vim_did_enter == 0 then
+      resume_gc() -- VimEnter never happened (e.g. scripted runs)
+    end
+  end, 1000)
+  collectgarbage("stop")
+end
+
 -- Guard: abort with a clear message on old Neovim.
 if vim.fn.has("nvim-0.12") == 0 then
   vim.notify("This config requires Neovim >= 0.12.  Current: " .. tostring(vim.version()), vim.log.levels.ERROR)
@@ -28,7 +71,9 @@ local loader = require("custom.loader")
 loader.setup({
   profile = true,
   debug = false,
-  defer_timeout = 100,
+  -- 0: deferred modules start on the first tick after VimEnter (after the
+  -- first screen is drawn), one module per tick so input interleaves.
+  defer_timeout = 0,
   idle_batch = 3,
 })
 

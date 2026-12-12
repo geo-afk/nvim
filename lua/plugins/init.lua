@@ -83,7 +83,18 @@ loader.register({
   { mod = "plugins.which-key", defer = true },
   {
     mod = "plugins.auto-session",
-    priority = "critical",
+    -- auto-session only acts at VimEnter when it can restore a session (no
+    -- file arguments, or a single directory as in `nvim .`).  Otherwise it
+    -- is not needed for the first screen: load it deferred (it still saves
+    -- on exit) and keep the key stubs for earlier use.
+    priority = (function()
+      local argc = vim.fn.argc(-1)
+      if argc == 0 or (argc == 1 and vim.fn.isdirectory(vim.fn.argv(0, -1)) == 1) then
+        return "critical"
+      end
+      return "normal"
+    end)(),
+    defer = true,
     keys = {
       { "<leader>k", group = "Session", icon = { icon = "󱂬 ", hl = "MiniIconsOrange" } },
       { "<leader>kf", "<cmd>AutoSession load<CR>", desc = "Find session" },
@@ -131,7 +142,10 @@ loader.register({
   } },
   { mod = "plugins.rainbow", defer = true, deps = { "plugins.treesitter" } },
   { mod = "plugins.ts-autotag", ft = { "html", "javascriptreact", "typescriptreact", "vue", "svelte" } },
-  { mod = "plugins.lazydev", ft = "lua" },
+  -- lazydev pulls in vim.lsp; it is only useful once lua_ls starts (deferred),
+  -- so a Lua file named on the command line must not load it before the
+  -- first screen.
+  { mod = "plugins.lazydev", ft = "lua", after_enter = true },
   {
     mod = "plugins.gotools",
     ft = { "go", "gomod", "gowork", "gotmpl" },
