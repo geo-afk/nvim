@@ -7,16 +7,16 @@ local config = require("custom.autoclose.config")
 
 local M = {}
 
+-- <C-g>U keeps the cursor move inside the current undo step, so an inserted
+-- pair stays one change: `u` removes all of it and `.` repeats all of it.
+-- (A plain <Left>/<Right> in Insert mode starts a new undo step.)
+M.LEFT = "<C-g>U<Left>"
+M.RIGHT = "<C-g>U<Right>"
+
 ---Check if autoclose is active for the current buffer
 ---@return boolean
 local function is_active()
-  if not config.get("enabled") then
-    return false
-  end
-  if vim.tbl_contains(config.get("disable_filetypes"), vim.bo.filetype) then
-    return false
-  end
-  return true
+  return require("custom.autoclose.rules").buffer_enabled()
 end
 
 ---Smart backspace handler to delete matching pairs
@@ -37,6 +37,23 @@ function M.handle_backspace()
   end
 
   return "<BS>"
+end
+
+local OPEN_ABOVE = "<CR><Cmd>lua require('custom.autoclose.handlers').open_line_above()<CR>"
+
+---After <CR> between a pair the cursor is on the closer's line; insert an
+---indented line above it and put the cursor there (without leaving Insert).
+function M.open_line_above()
+  local row = vim.api.nvim_win_get_cursor(0)[1]
+  -- Indent relative to the opener's line; indentexpr may have mis-indented
+  -- the closer, so align it with the opener too.
+  local opener_line = vim.api.nvim_buf_get_lines(0, row - 2, row - 1, false)[1] or ""
+  local closer_line = vim.api.nvim_buf_get_lines(0, row - 1, row, false)[1] or ""
+  local base = opener_line:match("^%s*")
+  local unit = vim.bo.expandtab and (" "):rep(vim.fn.shiftwidth()) or "\t"
+  local closer = base .. closer_line:gsub("^%s*", "")
+  vim.api.nvim_buf_set_lines(0, row - 1, row, false, { base .. unit, closer })
+  vim.api.nvim_win_set_cursor(0, { row, #base + #unit })
 end
 
 ---Smart carriage return expansion for open pairs (e.g. { | } or [ | ])
@@ -67,9 +84,11 @@ function M.handle_cr()
     ["("] = ")",
   }
 
+  -- Expand to three lines with the cursor on the indented middle one.
+  -- <Esc>O and <C-o>O both fire InsertLeave (ending LuaSnip sessions and
+  -- running every InsertLeave hook); a <Cmd> call never leaves Insert mode.
   if cr_pairs[char_before] == char_after then
-    -- Expands open/close delimiters to 3 lines and places cursor on the middle indented line
-    return "<CR><Esc>O"
+    return OPEN_ABOVE
   end
 
   -- Tag expansion: <tag>|</tag>
@@ -77,7 +96,7 @@ function M.handle_cr()
     local prev_text = line:sub(1, col)
     local next_text = line:sub(col + 1)
     if prev_text:match("<(%w+)>$") and next_text:match("^</%w+>") then
-      return "<CR><Esc>O"
+      return OPEN_ABOVE
     end
   end
 
@@ -97,7 +116,7 @@ function M.handle_close(char)
   local next_char = line:sub(col + 1, col + 1)
 
   if char == next_char then
-    return "<Right>"
+    return M.RIGHT
   end
 
   return char
@@ -119,63 +138,16 @@ function M.handle_quote(char, can_pair)
 
   -- Priority 1: Skip over existing closing quote
   if next_char == char then
-    return "<Right>"
+    return M.RIGHT
   end
 
   -- Priority 2: Insert a pair if rules approved
   if can_pair then
-    return char .. char .. "<Left>"
+    return char .. char .. M.LEFT
   end
 
   -- Priority 3: Insert raw character
   return char
-end
-
----Smart tag autoclose handler
----@return string|nil
-function M.handle_tag_close()
-  if not is_active() then
-    return ">"
-  end
-
-  local line = vim.api.nvim_get_current_line()
-  local col = vim.api.nvim_win_get_cursor(0)[2]
-  local before = line:sub(1, col)
-
-  -- Skip over existing > character
-  local next_char = line:sub(col + 1, col + 1)
-  if next_char == ">" then
-    return "<Right>"
-  end
-
-  -- Match an opening tag like <div> but not a self-closing one like <img />
-  local tag_name = before:match("<([%w%-]+)[^>]*$")
-  if tag_name and not before:match("/$") then
-    -- Check if it's a void element (HTML specific)
-    local void_elements = {
-      area = true,
-      base = true,
-      br = true,
-      col = true,
-      embed = true,
-      hr = true,
-      img = true,
-      input = true,
-      link = true,
-      meta = true,
-      param = true,
-      source = true,
-      track = true,
-      wbr = true,
-    }
-    if void_elements[tag_name:lower()] then
-      return ">"
-    end
-
-    return ">" .. "</" .. tag_name .. ">" .. string.rep("<Left>", #tag_name + 3)
-  end
-
-  return ">"
 end
 
 return M

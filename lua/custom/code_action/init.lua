@@ -96,12 +96,20 @@ function M.open(opts)
 
   local visual_marks = nil
   if use_visual then
+    -- make_given_range_params takes mark-indexed positions: 1-based row,
+    -- 0-based column, inclusive end (it adds 1 to the end column itself).
     local v_pos = vim.fn.getpos("v")
-    local cur_pos = vim.api.nvim_win_get_cursor(0)
-    local sp = { v_pos[2], v_pos[3] }
-    local ep = { cur_pos[1], cur_pos[2] + 1 }
+    local cur_pos = vim.fn.getpos(".")
+    local sp = { v_pos[2], v_pos[3] - 1 }
+    local ep = { cur_pos[2], cur_pos[3] - 1 }
     if sp[1] > ep[1] or (sp[1] == ep[1] and sp[2] > ep[2]) then
       sp, ep = ep, sp
+    end
+    -- Linewise selections cover whole lines.
+    if mode == "V" then
+      local last = vim.api.nvim_buf_get_lines(source_buf, ep[1] - 1, ep[1], false)[1] or ""
+      sp = { sp[1], 0 }
+      ep = { ep[1], math.max(#last - 1, 0) }
     end
     visual_marks = { sp, ep }
     local esc = vim.api.nvim_replace_termcodes("<Esc>", true, false, true)

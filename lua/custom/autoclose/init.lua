@@ -51,7 +51,7 @@ function M.setup(opts)
       -- Distinct open/close pairs (brackets)
       vim.keymap.set("i", open, function()
         if rules.can_close(open, close) then
-          return open .. close .. "<Left>"
+          return open .. close .. handlers.LEFT
         end
         return open
       end, { expr = true, desc = "Smart close: " .. open })
@@ -71,11 +71,6 @@ function M.setup(opts)
 
     ::continue::
   end
-
-  -- Bind tag closing
-  vim.keymap.set("i", ">", function()
-    return handlers.handle_tag_close()
-  end, { expr = true, desc = "Smart tag close" })
 
   -- ── 3. Register Handler Keymaps ─────────────────────────────────────────────
   -- Bind smart backspace deletion

@@ -124,10 +124,17 @@ function M.refresh()
   end
 
   -- Prepare LSP Parameters
+  -- Servers expect LSP-format diagnostics (range/severity/code/data), not
+  -- Neovim's vim.Diagnostic objects.
+  local ca = require("custom.code_action.lsp")
+  local diagnostics = {}
+  for _, client in ipairs(clients) do
+    if client:supports_method("textDocument/codeAction") then
+      vim.list_extend(diagnostics, ca.to_lsp(ca.client_diagnostics(bufnr, client, { lnum = line })))
+    end
+  end
   local params = vim.tbl_extend("force", vim.lsp.util.make_range_params(0, active_client.offset_encoding), {
-    context = {
-      diagnostics = vim.diagnostic.get(bufnr, { lnum = line }),
-    },
+    context = { diagnostics = diagnostics },
   })
 
   -- Send asynchronous request to all supporting clients

@@ -19,16 +19,17 @@ assert(type(found["'"]) == "function", "single quote insert mapping was not regi
 
 vim.api.nvim_set_current_line("")
 vim.api.nvim_win_set_cursor(0, { 1, 0 })
-assert(found['"']() == '""<Left>', "double quote mapping did not autoclose")
-assert(found["'"]() == "''<Left>", "single quote mapping did not autoclose")
+-- Moves use <C-g>U so an inserted pair stays one undo step and `.` repeats it.
+assert(found['"']() == '""<C-g>U<Left>', "double quote mapping did not autoclose")
+assert(found["'"]() == "''<C-g>U<Left>", "single quote mapping did not autoclose")
 
 vim.api.nvim_set_current_line([["]])
 vim.api.nvim_win_set_cursor(0, { 1, 0 })
-assert(found['"']() == "<Right>", "double quote mapping did not skip over closer")
+assert(found['"']() == "<C-g>U<Right>", "double quote mapping did not skip over closer")
 
 vim.api.nvim_set_current_line("'")
 vim.api.nvim_win_set_cursor(0, { 1, 0 })
-assert(found["'"]() == "<Right>", "single quote mapping did not skip over closer")
+assert(found["'"]() == "<C-g>U<Right>", "single quote mapping did not skip over closer")
 
 print("autoclose quote mappings ok")
 vim.cmd("qall!")

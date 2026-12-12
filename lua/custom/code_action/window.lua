@@ -83,12 +83,20 @@ local function build_rows(items_list)
     bucket[#bucket + 1] = item
   end
 
+  -- Servers return actions in relevance order (the likely fix first); keep
+  -- it, only moving preferred actions to the top.  table.sort is not stable,
+  -- so the original position is the tie-breaker.
+  local order = {}
+  for i, item in ipairs(items_list) do
+    order[item] = i
+  end
   for _, bucket in pairs(grouped) do
     table.sort(bucket, function(a, b)
-      if a.action.isPreferred ~= b.action.isPreferred then
-        return a.action.isPreferred == true
+      local ap, bp = a.action.isPreferred == true, b.action.isPreferred == true
+      if ap ~= bp then
+        return ap
       end
-      return clean_title(a.action) < clean_title(b.action)
+      return order[a] < order[b]
     end)
   end
 

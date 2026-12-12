@@ -8,49 +8,80 @@ local ts = require("custom.autoclose.ts")
 
 local M = {}
 
----Check if delimiters on the line are balanced
----@param line string
+local QUOTES = { ['"'] = true, ["'"] = true, ["`"] = true }
+
+---Is there a closer to the right of the cursor with no opener for it?  Then
+---the user is typing the missing opener, and pairing would add a second
+---closer.  Quoted text is skipped (escapes only count inside quotes).
+---@param after string text from the cursor to the end of the line
 ---@param open string
 ---@param close string
 ---@return boolean
-local function is_balanced(line, open, close)
-  if open == close then
-    -- For identical quotes, count parity (excluding escaped ones)
-    local count = 0
-    local i = 1
-    while i <= #line do
-      local ch = line:sub(i, i)
-      if ch == "\\" then
-        -- Skip escaped character
-        i = i + 2
-      elseif ch == open then
-        count = count + 1
-        i = i + 1
-      else
-        i = i + 1
-      end
-    end
-    return count % 2 == 0
-  end
-
+local function unmatched_closer_right(after, open, close)
   local depth = 0
+  local quote = nil
   local i = 1
-  while i <= #line do
-    local ch = line:sub(i, i)
-    if ch == "\\" then
-      i = i + 2
+  while i <= #after do
+    local ch = after:sub(i, i)
+    if quote then
+      if ch == "\\" then
+        i = i + 1 -- skip the escaped character
+      elseif ch == quote then
+        quote = nil
+      end
+    elseif QUOTES[ch] then
+      quote = ch
     elseif ch == open then
       depth = depth + 1
-      i = i + 1
     elseif ch == close then
+      if depth == 0 then
+        return true
+      end
       depth = depth - 1
-      i = i + 1
-    else
-      i = i + 1
     end
+    i = i + 1
   end
+  return false
+end
 
-  return depth <= 0
+---Does the text before the cursor leave a `quote` string open (odd number
+---of unescaped quotes)?  Then this quote closes it rather than opening one.
+---@param before string text from the line start to the cursor
+---@param quote string
+---@return boolean
+local function inside_open_quote(before, quote)
+  local count = 0
+  local i = 1
+  while i <= #before do
+    local ch = before:sub(i, i)
+    if ch == "\\" then
+      i = i + 1
+    elseif ch == quote then
+      count = count + 1
+    end
+    i = i + 1
+  end
+  return count % 2 == 1
+end
+
+---Pairing only applies to file buffers: never to prompts, pickers, the
+---explorer (including its edit mode) or terminals.
+---@param bufnr? integer
+---@return boolean
+function M.buffer_enabled(bufnr)
+  bufnr = bufnr or 0
+  if not config.get("enabled") then
+    return false
+  end
+  local bt = vim.bo[bufnr].buftype
+  if bt ~= "" and bt ~= "acwrite" then
+    return false
+  end
+  local ft = vim.bo[bufnr].filetype
+  if vim.startswith(ft, "explorer") or vim.startswith(ft, "codeaction") then
+    return false
+  end
+  return not vim.tbl_contains(config.get("disable_filetypes"), ft)
 end
 
 ---Validate if it is safe to autoclose given the context
@@ -58,13 +89,8 @@ end
 ---@param close string
 ---@return boolean
 function M.can_close(open, close)
-  -- 1. Global Enable Check
-  if not config.get("enabled") then
-    return false
-  end
-
-  -- 2. Filetype Exclusions
-  if vim.tbl_contains(config.get("disable_filetypes"), vim.bo.filetype) then
+  -- 1. Enabled for this buffer (global toggle, buftype, filetype)
+  if not M.buffer_enabled() then
     return false
   end
 
@@ -111,8 +137,12 @@ function M.can_close(open, close)
     return false
   end
 
-  -- 5. Line Balance Verification
-  if not is_balanced(line, open, close) then
+  -- 5. Balance around the cursor
+  if open == close then
+    if inside_open_quote(line:sub(1, col), open) then
+      return false
+    end
+  elseif unmatched_closer_right(line:sub(col + 1), open, close) then
     return false
   end
 
