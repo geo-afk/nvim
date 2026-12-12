@@ -15,6 +15,10 @@ vim.pack.add({
 -- vim.lsp server name -> Mason package name
 local lsp_to_mason = {
   lua_ls = "lua-language-server",
+  jdtls = "jdtls",
+  spring_boot = "vscode-spring-boot-tools",
+  lemminx = "lemminx",
+  yamlls = "yaml-language-server",
   angularls = "angular-language-server",
   emmet_language_server = "emmet-language-server",
   vtsls = "vtsls",
@@ -43,6 +47,10 @@ local mason_tools = {
   "stylua",
   "ruff",
   "cpptools",
+  "java-debug-adapter",
+  "java-test",
+  "google-java-format",
+  "checkstyle",
 }
 
 local ensure_installed = {}
@@ -86,7 +94,7 @@ vim.keymap.set("n", "<leader>pm", "<cmd>Mason<CR>", { desc = "Mason UI" })
 
 local mlsp_ok, mason_lspconfig = pcall(require, "mason-lspconfig")
 if mlsp_ok then
-  -- Installation only. config.lsp is the single owner of runtime
+  -- Installation only. config.lsp (and plugins.jdtls for Java) own runtime
   -- vim.lsp.config()/vim.lsp.enable() calls.
   mason_lspconfig.setup({ automatic_enable = false })
 end

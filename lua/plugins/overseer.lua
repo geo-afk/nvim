@@ -1,7 +1,7 @@
 -- =============================================================================
 -- lua/plugins/overseer.lua
 -- Production-grade overseer.nvim configuration using vim.pack (Neovim 0.12+)
--- Target stack: Python · Go · JavaScript · TypeScript · Angular · Node.js · C/C++
+-- Target stack: Python · Go · JavaScript · TypeScript · Angular · Node.js · C/C++ · Java (Maven / Gradle / JDK)
 -- OS: Windows
 -- =============================================================================
 
@@ -27,10 +27,9 @@ end
 overseer.setup({
   -- ── Strategy ─────────────────────────────────────────────────────────────
   strategy = {
-    "toggleterm",
-    direction = "float",
-    auto_scroll = true,
-    quit_on_exit = "never",
+    "jobstart",
+    use_terminal = true,
+    preserve_output = false,
   },
 
   auto_detect_success_color = true,
@@ -261,36 +260,177 @@ cmd("OverseerKillAll", function()
   vim.notify("All running tasks stopped.", vim.log.levels.INFO)
 end, { desc = "Stop all running overseer tasks" })
 
---- Language-specific template runners
+--- Language-specific template runners & Maven/Gradle helpers
+local function run_tagged_tasks(tag, empty_msg)
+  local search_params = get_current_search_params()
+  require("overseer.template").list(search_params, function(templates)
+    local matched = vim.tbl_filter(function(t)
+      return not t.hide and t.tags and vim.tbl_contains(t.tags, tag)
+    end, templates)
+    if #matched == 0 then
+      vim.notify(empty_msg, vim.log.levels.WARN, { title = "Overseer" })
+      return
+    end
+    overseer.run_task({
+      search_params = search_params,
+      tags = { tag },
+      first = false,
+    }, function(task)
+      if task then
+        overseer.run_action(task, "open float")
+      end
+    end)
+  end)
+end
+
+local function run_named_task(name)
+  overseer.run_task({ name = name, autostart = true }, function(task)
+    if not task then
+      vim.notify("Task unavailable in this project: " .. name, vim.log.levels.WARN, { title = "Overseer" })
+      return
+    end
+    overseer.run_action(task, "open float")
+  end)
+end
+
+local function detect_build_tool()
+  local detector = require("overseer_templates.detector")
+  local search_params = get_current_search_params()
+  local mvn_root = detector.get_maven_root(search_params)
+  if mvn_root and detector.get_maven_bin(mvn_root) then
+    return "maven", mvn_root
+  end
+  local gradle_root = detector.get_gradle_root(search_params)
+  if gradle_root and detector.get_gradle_bin(gradle_root) then
+    return "gradle", gradle_root
+  end
+  return nil, nil
+end
+
+local function has_spring_boot(tool, root)
+  if not root then
+    return false
+  end
+  local files = tool == "maven" and { "pom.xml" } or { "build.gradle", "build.gradle.kts" }
+  for _, name in ipairs(files) do
+    local p = vim.fs.joinpath(root, name)
+    if vim.uv.fs_stat(p) then
+      local ok_read, lines = pcall(vim.fn.readfile, p)
+      if ok_read and type(lines) == "table" then
+        local text = table.concat(lines, "\n")
+        if text:find("spring%-boot", 1) then
+          return true
+        end
+      end
+    end
+  end
+  return false
+end
+
+local function run_maven()
+  run_tagged_tasks("maven", "No Maven project (pom.xml/mvnw) or mvn binary found here")
+end
+
+local function run_gradle()
+  run_tagged_tasks("gradle", "No Gradle project (build.gradle/gradlew) or gradle binary found here")
+end
+
+local M = {}
+
+local function run_java()
+  run_tagged_tasks("java", "No Java project or JDK runtime found here")
+end
+
+M.run_java = run_java
+M.run_maven = run_maven
+M.run_gradle = run_gradle
+
+function M.build()
+  local tool = detect_build_tool()
+  if tool == "maven" then
+    run_named_task("mvn: compile")
+  elseif tool == "gradle" then
+    run_named_task("gradle: build")
+  else
+    run_named_task("java: javac compile & run")
+  end
+end
+
+function M.test()
+  local tool = detect_build_tool()
+  if tool == "maven" then
+    run_named_task("mvn: test")
+  elseif tool == "gradle" then
+    run_named_task("gradle: test")
+  else
+    run_java()
+  end
+end
+
+function M.test_class()
+  local tool = detect_build_tool()
+  if tool == "maven" then
+    run_named_task("mvn: test (current class)")
+  elseif tool == "gradle" then
+    run_named_task("gradle: test (current class)")
+  else
+    run_java()
+  end
+end
+
+function M.run_app()
+  local tool, root = detect_build_tool()
+  if tool == "maven" then
+    if has_spring_boot("maven", root) then
+      run_named_task("mvn: spring-boot:run")
+    else
+      run_maven()
+    end
+  elseif tool == "gradle" then
+    if has_spring_boot("gradle", root) then
+      run_named_task("gradle: bootRun")
+    else
+      run_named_task("gradle: run")
+    end
+  else
+    run_named_task("java: run current file")
+  end
+end
+
+function M.debug_server()
+  local tool = detect_build_tool()
+  if tool == "maven" then
+    run_named_task("mvn: spring-boot:run (debug :5005)")
+  elseif tool == "gradle" then
+    run_named_task("gradle: bootRun (--debug-jvm)")
+  else
+    vim.notify("Debug server runner requires a Maven or Gradle project", vim.log.levels.WARN, { title = "Overseer" })
+  end
+end
+
 cmd("OverseerRunGo", function()
-  overseer.run_task({
-    tags = { "go" },
-  })
+  overseer.run_task({ tags = { "go" } })
 end, { desc = "Run an overseer Go task" })
 
 cmd("OverseerRunPython", function()
-  overseer.run_task({
-    tags = { "python" },
-  })
+  overseer.run_task({ tags = { "python" } })
 end, { desc = "Run an overseer Python task" })
 
 cmd("OverseerRunNode", function()
-  overseer.run_task({
-    tags = { "node" },
-  })
+  overseer.run_task({ tags = { "node" } })
 end, { desc = "Run an overseer Node/TS task" })
 
 cmd("OverseerRunAngular", function()
-  overseer.run_task({
-    tags = { "angular" },
-  })
+  overseer.run_task({ tags = { "angular" } })
 end, { desc = "Run an overseer Angular task" })
 
 cmd("OverseerRunCpp", function()
-  overseer.run_task({
-    tags = { "cpp", "c", "mingw" },
-  })
+  overseer.run_task({ tags = { "cpp", "c", "mingw" } })
 end, { desc = "Run an overseer C/C++ (MinGW) task" })
+
+cmd("OverseerRunJava", run_java, { desc = "Run an overseer Java task" })
+cmd("OverseerRunMaven", run_maven, { desc = "Run an overseer Maven task" })
+cmd("OverseerRunGradle", run_gradle, { desc = "Run an overseer Gradle task" })
 
 -- ---------------------------------------------------------------------------
 -- 8. Which-key documentation
@@ -301,3 +441,5 @@ if wk_ok then
     { "<leader>o", group = "Tasks (Overseer)" },
   })
 end
+
+return M

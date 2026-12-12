@@ -1,6 +1,6 @@
 -- lua/plugins/dap.lua
 -- nvim-dap configuration using vim.pack (Neovim 0.12+)
--- Stack: Go · Node.js · TypeScript · Angular · Windows
+-- Stack: Go · Node.js · TypeScript · Angular · C++ · Java · Windows
 
 -- ---------------------------------------------------------------------------
 -- 1. Packages
@@ -33,6 +33,7 @@ require("dap.go")
 require("dap.node")
 require("dap.angular")
 require("dap.cpp")
+require("dap.java")
 
 -- ---------------------------------------------------------------------------
 -- 4. .vscode/launch.json auto-loader
@@ -236,6 +237,7 @@ if wk_ok then
     { "<leader>d", group = "Debug" },
     { "<leader>dg", group = "Go" },
     { "<leader>da", group = "Angular" },
+    { "<leader>dj", group = "Java" },
     { "<leader>dt", group = "Telescope" },
   })
 end

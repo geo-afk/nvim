@@ -81,6 +81,7 @@ local function setup_attach()
       require("config.lsp.setup.ts").ts_setup(client)
       require("config.lsp.setup.angular").setup(client)
       require("config.lsp.setup.clangd").setup(buf, client)
+      require("config.lsp.setup.java").setup(buf, client)
 
       -- Navigation (grn/gra/grr/gri/K are Neovim defaults; extras below)
       if client:supports_method("textDocument/definition") then
@@ -96,6 +97,10 @@ local function setup_attach()
 
       if client:supports_method("textDocument/hover") then
         local function hover()
+          if #vim.lsp.get_clients({ bufnr = buf, name = "jdtls" }) > 0 then
+            require("custom.java_hover").hover(buf)
+            return
+          end
           vim.lsp.buf.hover({ border = "rounded", focusable = true })
         end
         -- <C-k> is left alone: it is global window navigation (config/keymaps.lua).
@@ -207,10 +212,12 @@ local function setup_attach()
 end
 
 -- ── Server configurations ─────────────────────────────────────────────────────
+-- Note: jdtls is started per-project by plugins.jdtls (via nvim-jdtls).
 M.servers = {
   gopls = "go",
   html = "html",
   cssls = "cssls",
+  lemminx = "lemminx",
   jsonls = "jsonls",
   sqls = "sqls",
   lua_ls = "lua_ls",

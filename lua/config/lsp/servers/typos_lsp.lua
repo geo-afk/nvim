@@ -17,7 +17,20 @@ end
 
 return {
   cmd = { "typos-lsp" },
-  filetypes = { "go", "lua", "javascript", "typescript", "python", "rust", "markdown", "text" },
+  filetypes = {
+    "go",
+    "lua",
+    "javascript",
+    "typescript",
+    "python",
+    "rust",
+    "java",
+    "groovy",
+    "xml",
+    "yaml",
+    "markdown",
+    "text",
+  },
   root_markers = { ".git" },
   init_options = init_options,
 }

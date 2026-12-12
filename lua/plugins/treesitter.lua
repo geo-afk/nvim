@@ -4,6 +4,11 @@
 
 local parsers = {
   "lua",
+  "java",
+  "javadoc",
+  "xml",
+  "groovy",
+  "properties",
   "typescript",
   "tsx",
   "javascript",
@@ -35,10 +40,18 @@ local ft_to_lang = {
   javascriptreact = "tsx",
   typescriptreact = "tsx",
   dotenv = "bash",
+  jproperties = "properties",
+  gradle = "groovy",
 }
 
 local handled_filetypes = {
   angular = true,
+  java = true,
+  xml = true,
+  groovy = true,
+  gradle = true,
+  properties = true,
+  jproperties = true,
   python = true,
   yaml = true,
   bash = true,
@@ -153,6 +166,12 @@ vim.api.nvim_create_autocmd("FileType", {
   group = group,
   pattern = {
     "angular",
+    "java",
+    "xml",
+    "groovy",
+    "gradle",
+    "properties",
+    "jproperties",
     "python",
     "bash",
     "css",

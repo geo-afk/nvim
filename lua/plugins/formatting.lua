@@ -23,6 +23,7 @@ conform.setup({
   end,
 
   formatters_by_ft = {
+    java = { "google-java-format" },
     lua = { "stylua" },
     javascript = { "prettierd" },
     typescript = { "prettierd" },
@@ -35,6 +36,7 @@ conform.setup({
     json = { "prettierd" },
     jsonc = { "prettierd" },
     yaml = { "prettierd" },
+    xml = { "lsp" },
     markdown = { "prettierd" },
     python = { "ruff_organize_imports", "ruff_format" },
     sh = { "shfmt" },
@@ -45,6 +47,9 @@ conform.setup({
   },
 
   formatters = {
+    ["google-java-format"] = {
+      prepend_args = { "--aosp" },
+    },
     sleek = {
       command = "sleek",
       args = { "--uppercase=true", "--indent-spaces=3", "--trailing-newline=false" },
