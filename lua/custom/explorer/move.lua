@@ -78,12 +78,23 @@ local function scan_dirs(root)
 end
 
 local function apply_filter()
-  local q = vim.trim(P.filter:lower())
+  local q = vim.trim(P.filter)
   P.filtered = {}
+  if q == "" then
+    vim.list_extend(P.filtered, P.entries)
+    return
+  end
+  -- Fuzzy, best match first (same matcher as the explorer filter).
+  local by_name = {}
+  local names = {}
   for _, e in ipairs(P.entries) do
-    if q == "" or e.name:lower():find(q, 1, true) or e.path:lower():find(q, 1, true) then
-      P.filtered[#P.filtered + 1] = e
+    if not by_name[e.name] then
+      names[#names + 1] = e.name
     end
+    by_name[e.name] = e
+  end
+  for _, name in ipairs(vim.fn.matchfuzzy(names, q)) do
+    P.filtered[#P.filtered + 1] = by_name[name]
   end
 end
 
@@ -384,7 +395,7 @@ end
 function M.open(opts)
   opts = opts or {}
   close(true)
-  require("custom.explorer.win").ensure_hl()
+  require("custom.explorer.highlights").ensure()
 
   P.current_dir = opts.start_dir or S.root
   P.on_confirm = opts.on_confirm

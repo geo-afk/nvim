@@ -916,6 +916,7 @@ end
 
 function A.refresh()
   S.scan_cache = {}
+  require("custom.explorer.index").invalidate(S.root)
   marks.prune()
   git.fetch()
   render.render()

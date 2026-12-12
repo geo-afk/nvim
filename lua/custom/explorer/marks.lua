@@ -11,12 +11,6 @@ local M = {}
 local MARK_SIGN = " ●"
 local MARK_HL = "ExplorerMark"
 
-function M.setup_hl()
-  local ok, sel = pcall(api.nvim_get_hl, 0, { name = "Visual" })
-  local fg = (ok and sel) and sel.fg or 0xffb3c6
-  pcall(api.nvim_set_hl, 0, MARK_HL, { fg = fg, bold = true })
-end
-
 function M.toggle(item)
   if not item then
     return

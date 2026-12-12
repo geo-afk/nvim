@@ -26,7 +26,6 @@
 
 local S = require("custom.explorer.state")
 local cfg = require("custom.explorer.config")
-local str_utils = require("utils.strings")
 
 local M = {}
 local uv = vim.uv
@@ -166,13 +165,21 @@ local function scan(path, show_hidden, cb)
   )
 end
 
+---Drop the cached listing of one directory (both hidden modes).
+function M.invalidate_dir(path)
+  if S.scan_cache then
+    S.scan_cache[path .. ":true"] = nil
+    S.scan_cache[path .. ":false"] = nil
+  end
+end
+
 -- ── Filter helper ─────────────────────────────────────────────────────────
 
 local function matches(name, filter)
   if not filter or filter == "" then
     return true
   end
-  return str_utils.fuzzy_match(name, filter) ~= nil
+  return #vim.fn.matchfuzzy({ name }, filter) > 0
 end
 
 -- ── Prefix string builder ─────────────────────────────────────────────────
@@ -319,6 +326,109 @@ local function walk(path, depth, parents_last, tok, result, filter, tc, on_done)
   end)
 end
 
+-- ── Filtered build from the file index ────────────────────────────────────
+--
+-- Matches the query against the cached file list with matchfuzzypos (C,
+-- fzy-style scoring) and rebuilds just the matching branches.  Queries
+-- containing "/" match the whole relative path ("exp/ren" finds
+-- explorer/render.lua); plain queries match file names, like before.
+
+-- Cap on matches turned into tree rows; keeps huge repos responsive.
+local MAX_MATCHES = 2000
+
+---Convert 0-based character positions in `text` into 1-based byte positions
+---within its trailing `name` (positions before the name are dropped).
+local function name_positions(text, name, char_positions)
+  local offset = #text - #name
+  local out = {}
+  for _, ci in ipairs(char_positions) do
+    local ok, byte = pcall(vim.str_byteindex, text, "utf-32", ci, false)
+    if ok and byte and byte >= offset then
+      out[#out + 1] = byte - offset + 1
+    end
+  end
+  return out
+end
+
+local function sort_children(children)
+  table.sort(children, function(a, b)
+    if a.is_dir ~= b.is_dir then
+      return a.is_dir
+    end
+    return a.name:lower() < b.name:lower()
+  end)
+end
+
+---@param files string[] relative paths
+---@return table[]|nil items, integer total matched
+local function build_from_index(files, filter, tc)
+  local by_path = filter:find("[/\\]") ~= nil
+  local query = by_path and filter:gsub("\\", "/") or filter
+  local entries = {}
+  for i, rel in ipairs(files) do
+    entries[i] = { rel = rel, name = rel:match("([^/]+)$") or rel }
+  end
+
+  local res = vim.fn.matchfuzzypos(entries, query, { key = by_path and "rel" or "name", limit = MAX_MATCHES })
+  local matched, positions, scores = res[1], res[2], res[3]
+
+  -- Build a nested tree of the matches.
+  local root_node = { children = {}, by_name = {} }
+  for i, e in ipairs(matched) do
+    local node = root_node
+    local acc = S.root
+    local parts = vim.split(e.rel, "/", { plain = true })
+    for d = 1, #parts - 1 do
+      acc = acc .. "/" .. parts[d]
+      local child = node.by_name[parts[d]]
+      if not child then
+        child = { name = parts[d], path = acc, is_dir = true, children = {}, by_name = {} }
+        node.by_name[parts[d]] = child
+        node.children[#node.children + 1] = child
+      end
+      node = child
+    end
+    local key_text = by_path and e.rel or e.name
+    node.children[#node.children + 1] = {
+      name = e.name,
+      path = acc .. "/" .. e.name,
+      is_dir = false,
+      _match_score = scores[i],
+      _match_positions = name_positions(key_text, e.name, positions[i]),
+    }
+  end
+
+  -- Flatten depth-first with the same connector prefixes as walk().
+  local items = {}
+  local parents_last = {}
+  local function flatten(node, depth)
+    sort_children(node.children)
+    local n = #node.children
+    for i, child in ipairs(node.children) do
+      local is_last = i == n
+      parents_last[depth + 1] = is_last
+      items[#items + 1] = {
+        path = child.path,
+        name = child.name,
+        depth = depth,
+        is_dir = child.is_dir,
+        is_open = child.is_dir,
+        is_last = is_last,
+        is_link = false,
+        _prefix = build_prefix(parents_last, depth, is_last, tc),
+        _match_score = child._match_score,
+        _match_positions = child._match_positions,
+      }
+      if child.is_dir then
+        flatten(child, depth + 1)
+      end
+      parents_last[depth + 1] = nil
+    end
+  end
+  flatten(root_node, 0)
+  return items, #matched
+end
+
 -- ── Public ────────────────────────────────────────────────────────────────
 
 function M.build(tok, filter, done)
@@ -329,11 +439,31 @@ function M.build(tok, filter, done)
   -- is skipped because show_hidden is false.
   S.hidden_count = 0
 
-  local result = {}
-  walk(S.root, 0, {}, tok, result, filter, tc, function()
-    if S.build_tok == tok then
-      done(result)
+  local function walk_build()
+    local result = {}
+    walk(S.root, 0, {}, tok, result, filter, tc, function()
+      if S.build_tok == tok then
+        done(result)
+      end
+    end)
+  end
+
+  if not filter or filter == "" then
+    walk_build()
+    return
+  end
+
+  -- Filtering: use the cached file index when a lister is available.
+  require("custom.explorer.index").get(S.root, cfg.get().show_hidden == true, function(files)
+    if S.build_tok ~= tok then
+      return
     end
+    if not files then
+      walk_build() -- no rg/fd/git: fall back to the directory walk
+      return
+    end
+    local items = build_from_index(files, filter, tc)
+    done(items)
   end)
 end
 

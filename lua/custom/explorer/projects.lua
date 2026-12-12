@@ -144,32 +144,17 @@ local function compare_projects(a, b)
   return a.path:lower() < b.path:lower()
 end
 
+-- Built-in fuzzy scorer (same algorithm as the explorer filter).
+-- Returns nil when `query` does not match `text`.
 local function fuzzy_score(text, query)
   if query == "" then
     return 1
   end
-
-  local pos = 1
-  local run = 0
-  local score = 0
-
-  for i = 1, #query do
-    local ch = query:sub(i, i)
-    local found = text:find(ch, pos, true)
-    if not found then
-      return nil
-    end
-    if found == pos then
-      run = run + 1
-      score = score + 8 + run
-    else
-      run = 0
-      score = score + 2
-    end
-    pos = found + 1
+  local res = vim.fn.matchfuzzypos({ text }, query)
+  if #res[1] == 0 then
+    return nil
   end
-
-  return score - (#text - #query) * 0.1
+  return math.max(res[3][1], 1)
 end
 
 local function match_project(p, filter_text)
@@ -657,8 +642,7 @@ function M.open()
     return
   end
 
-  require("custom.explorer.win").ensure_hl()
-  require("custom.explorer.ui").ensure_hl()
+  require("custom.explorer.highlights").ensure()
 
   -- ── Buffer ──────────────────────────────────────────────────────────
   local buf = require("custom.ui.buffer").create_raw(false, true)

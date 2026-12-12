@@ -26,15 +26,6 @@ local function set_win_option(win, name, value)
   api.nvim_set_option_value(name, value, { win = win })
 end
 
-local function define(name, opts)
-  pcall(api.nvim_set_hl, 0, name, opts)
-end
-
-local function get_hl(name)
-  local ok, hl = pcall(api.nvim_get_hl, 0, { name = name, link = false })
-  return ok and hl or {}
-end
-
 local function clamp(value, min_value, max_value)
   return math.max(min_value, math.min(max_value, value))
 end
@@ -48,34 +39,7 @@ local function editor_size()
 end
 
 function M.ensure_hl()
-  local ok, ex = pcall(api.nvim_get_hl, 0, { name = "ExplorerPopupNormal", link = false })
-  if ok and ex and next(ex) then
-    return
-  end
-
-  local normal = get_hl("ExplorerNormal")
-  local float = get_hl("NormalFloat")
-  local border = get_hl("FloatBorder")
-  local title = get_hl("FloatTitle")
-  local comment = get_hl("Comment")
-  local warn = get_hl("DiagnosticWarn")
-  local string_hl = get_hl("String")
-
-  local bg = float.bg or normal.bg or 0x1e1e2e
-  local fg = float.fg or normal.fg or 0xcdd6f4
-  local muted = comment.fg or 0x6c7086
-  local accent = title.fg or string_hl.fg or fg
-  local warn_fg = warn.fg or 0xf9e2af
-  local border_fg = border.fg or accent
-
-  define("ExplorerPopupNormal", { bg = bg, fg = fg })
-  define("ExplorerPopupBorder", { bg = bg, fg = border_fg })
-  define("ExplorerPopupTitle", { bg = bg, fg = accent, bold = true })
-  define("ExplorerPopupFooter", { bg = bg, fg = muted, italic = true })
-  define("ExplorerPopupPrompt", { bg = bg, fg = muted })
-  define("ExplorerPopupValue", { bg = bg, fg = fg, bold = true })
-  define("ExplorerPopupDangerBorder", { bg = bg, fg = warn_fg })
-  define("ExplorerPopupDangerTitle", { bg = bg, fg = warn_fg, bold = true })
+  require("custom.explorer.highlights").ensure()
 end
 
 local function close_float(win, buf)

@@ -23,7 +23,6 @@ local S = require("custom.explorer.state")
 local render = require("custom.explorer.render")
 local search_ui = require("custom.explorer.search_ui")
 local tree = require("custom.explorer.tree")
-local str_utils = require("utils.strings")
 local api = vim.api
 
 local ICON_PREFIX = render.ICON_PREFIX
@@ -133,16 +132,45 @@ end
 
 -- ── Score items ─────────────────────────────────────────────────────────
 
+-- Items built from the file index already carry scores and positions; only
+-- the directory-walk fallback needs scoring here (by name, via the built-in
+-- matchfuzzypos so every filter in the explorer ranks the same way).
 local function score_items(items, filter)
   if not filter or filter == "" then
     return items
   end
   for _, item in ipairs(items) do
-    local score, positions = str_utils.fuzzy_match(item.name, filter)
-    item._match_score = score or 0
-    item._match_positions = positions or {}
+    if item._match_score == nil then
+      local res = vim.fn.matchfuzzypos({ item.name }, filter)
+      if #res[1] > 0 then
+        local positions = {}
+        for _, ci in ipairs(res[2][1]) do
+          local ok, byte = pcall(vim.str_byteindex, item.name, "utf-32", ci, false)
+          if ok and byte then
+            positions[#positions + 1] = byte + 1
+          end
+        end
+        item._match_score = res[3][1]
+        item._match_positions = positions
+      else
+        item._match_score = 0
+        item._match_positions = {}
+      end
+    end
   end
   return items
+end
+
+---Index of the best-scoring file (the tree keeps folder order, so the best
+---match is not necessarily the first row).
+local function best_match_index(items)
+  local best, best_score = nil, -math.huge
+  for i, item in ipairs(items) do
+    if not item.is_dir and (item._match_score or 0) > best_score then
+      best, best_score = i, item._match_score or 0
+    end
+  end
+  return best
 end
 
 -- ── Debounced rebuild ─────────────────────────────────────────────────────
@@ -172,17 +200,9 @@ local function rebuild_items()
           return
         end
 
-        local prev_path = S._search_cursor and S.items[S._search_cursor] and S.items[S._search_cursor].path
+        -- The query changed: select the best match (as fzf does).
         S.items = score_items(items, S.filter)
-        S._search_cursor = #S.items > 0 and 1 or 0
-        if prev_path then
-          for i, it in ipairs(S.items) do
-            if it.path == prev_path then
-              S._search_cursor = i
-              break
-            end
-          end
-        end
+        S._search_cursor = best_match_index(S.items) or (#S.items > 0 and 1 or 0)
 
         render._paint_items_only()
         render.paint_header()

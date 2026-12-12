@@ -43,13 +43,6 @@ local SIGN_WIDTH = 2
 
 local PRIO = { U = 7, D = 6, M = 5, A = 4, ["?"] = 3, R = 2, I = 1 }
 
--- ── Colour helpers ────────────────────────────────────────────────────────
-
-local function hl_fg(n)
-  local ok, h = pcall(api.nvim_get_hl, 0, { name = n, link = false })
-  return ok and h and h.fg
-end
-
 -- ── Highlight name table ──────────────────────────────────────────────────
 
 local SIGN_HL = {
@@ -101,33 +94,6 @@ function M.sign_str(ch)
     I = icons.ignored or signs.ignored or "-",
   }
   return make_sign(glyph_map[ch] or " ")
-end
-
--- ── Highlight setup ───────────────────────────────────────────────────────
-
-function M.setup_hl()
-  local accent = hl_fg("Function") or hl_fg("@function") or hl_fg("Special") or 0xcba6f7
-  local added = hl_fg("DiffAdd") or hl_fg("GitSignsAdd") or 0xa6e3a1
-  local modified = hl_fg("DiffChange") or hl_fg("GitSignsChange") or 0xf9e2af
-  local deleted = hl_fg("DiffDelete") or hl_fg("GitSignsDelete") or 0xf38ba8
-  local untrack = hl_fg("Special") or 0x6c7086
-  local conflict = hl_fg("DiagnosticError") or 0xf38ba8
-
-  local function def(n, o)
-    pcall(api.nvim_set_hl, 0, n, o)
-  end
-
-  def("ExplorerGitAdded", { fg = added, bold = true })
-  def("ExplorerGitModified", { fg = modified, bold = true })
-  def("ExplorerGitDeleted", { fg = deleted, bold = true })
-  def("ExplorerGitRenamed", { fg = modified, bold = true })
-  def("ExplorerGitUntracked", { fg = accent, bold = true })
-  def("ExplorerGitConflict", { fg = conflict, bold = true })
-  def("ExplorerGitIgnored", { fg = untrack, italic = true })
-
-  -- ── Diff stat colours (right-aligned +N -M on modified files) ────────────
-  def("ExplorerGitStatAdd", { fg = added })
-  def("ExplorerGitStatDel", { fg = deleted })
 end
 
 -- ── Git-repo cache ────────────────────────────────────────────────────────

@@ -114,9 +114,109 @@ function M.get_edit_win()
 end
 
 -- ── File watcher ──────────────────────────────────────────────────────────
--- Debounce set to 500ms to prevent visual flicker from rapid file-system events.
+--
+-- One recursive fs_event on the root (recursive watching works on Windows and
+-- macOS; libuv only reports the top level on Linux).  Each event is handled
+-- by what it touched instead of rebuilding everything:
+--
+--   .git/index, .git/HEAD, .git/refs/…   → refresh git status only
+--   other .git internals                  → ignored
+--   anything under a WATCH_IGNORE folder   → ignored (node_modules, build output)
+--   any other path                        → drop the cached listing of its
+--                                            directory (and of itself), drop
+--                                            the file index on create/delete,
+--                                            re-render only if the directory
+--                                            is visible, refresh git
+--
+-- Work is batched behind a short debounce.
+
+local WATCH_IGNORE = {
+  node_modules = true,
+  vendor = true,
+  dist = true,
+  build = true,
+  target = true,
+  __pycache__ = true,
+  [".venv"] = true,
+  venv = true,
+  [".cache"] = true,
+}
+
+local WATCH_DEBOUNCE_MS = 200
 
 local _watcher, _debounce
+local _pending = { render = false, git = false }
+
+local function flush_watch_events()
+  _debounce = nil
+  if S.search_active then
+    -- The filter reads the file index; the tree repaints when search ends.
+    _pending.render = false
+  end
+  if _pending.render then
+    render.render()
+  end
+  if _pending.git then
+    git.fetch()
+  end
+  _pending.render, _pending.git = false, false
+end
+
+local function schedule_flush()
+  if _debounce then
+    _debounce:stop()
+  end
+  _debounce = vim.defer_fn(flush_watch_events, WATCH_DEBOUNCE_MS)
+end
+
+---@param filename string? path relative to the watched root
+---@param events {change?: boolean, rename?: boolean}?
+local function on_watch_event(filename, events)
+  if not S.root then
+    return
+  end
+  if not filename or filename == "" then
+    -- Unknown change: fall back to a full refresh.
+    S.scan_cache = {}
+    require("custom.explorer.index").invalidate(S.root)
+    _pending.render, _pending.git = true, true
+    schedule_flush()
+    return
+  end
+
+  local rel = filename:gsub("\\", "/")
+  local first = rel:match("^([^/]+)")
+
+  if first == ".git" then
+    if rel == ".git/index" or rel == ".git/HEAD" or vim.startswith(rel, ".git/refs/") then
+      _pending.git = true
+      schedule_flush()
+    end
+    return
+  end
+  for part in rel:gmatch("[^/]+") do
+    if WATCH_IGNORE[part] then
+      return
+    end
+  end
+
+  local abs = tree.join(S.root, rel)
+  local dir = tree.parent(abs)
+  tree.invalidate_dir(dir)
+  tree.invalidate_dir(abs) -- in case the path itself is a directory
+  if not events or events.rename then
+    -- Created, deleted or renamed: the set of files changed.
+    require("custom.explorer.index").invalidate(S.root)
+    if S.filter and S.filter ~= "" then
+      _pending.render = true -- a kept filter is built from the index
+    end
+  end
+  if dir == S.root or S.open_dirs[dir] then
+    _pending.render = true
+  end
+  _pending.git = true
+  schedule_flush()
+end
 
 local function watch_start()
   if _watcher then
@@ -128,30 +228,17 @@ local function watch_start()
     end)
     _watcher = nil
   end
-  local uv = vim.uv
-  local w = uv.new_fs_event()
+  local w = vim.uv.new_fs_event()
   if not w then
     return
   end
   local ok = w:start(
     S.root,
     { recursive = true },
-    vim.schedule_wrap(function(err)
-      if err then
-        return
+    vim.schedule_wrap(function(err, filename, events)
+      if not err then
+        on_watch_event(filename, events)
       end
-      S.scan_cache = {}
-      if S.search_active then
-        return
-      end
-      if _debounce then
-        _debounce:stop()
-      end
-      _debounce = vim.defer_fn(function()
-        _debounce = nil
-        render.render()
-        git.fetch()
-      end, 500)
     end)
   )
   if ok == 0 or ok == nil then
@@ -204,6 +291,9 @@ local function switch_root(new_root, opts)
     S.open_dirs = {}
   end
   S.scan_cache = {}
+  -- The watcher only covers the current root, so a cached index of a root
+  -- visited earlier may be stale.
+  require("custom.explorer.index").invalidate(new_root)
   -- Re-check whether new_root is (inside) a git repository.
   git.invalidate_repo_cache(new_root)
   if not (S.active_buf_path and path_is_within(S.active_buf_path, new_root)) then
@@ -425,9 +515,15 @@ function M.open(opts)
   -- Identify the file from the active edit window and reveal it.
   local target_win = is_regular_edit_window(cw) and cw or M.get_edit_win()
   local src_buf = target_win and api.nvim_win_get_buf(target_win) or 0
-  local path = fn.fnamemodify(api.nvim_buf_get_name(src_buf), ":p")
-  if path and path ~= "" and path ~= "/" then
-    M.reveal(path)
+  local name = api.nvim_buf_get_name(src_buf)
+  -- An unnamed buffer has nothing to reveal (fnamemodify would turn "" into
+  -- the cwd and reveal() would switch roots).  With an explicit root, only
+  -- reveal files inside it so the requested root is kept.
+  if name ~= "" and not name:match("^%a+://") then
+    local path = tree.norm(fn.fnamemodify(name, ":p"))
+    if not opts.root or path_is_within(path, S.root) then
+      M.reveal(path)
+    end
   end
 
   api.nvim_set_current_win(S.win)
@@ -613,13 +709,7 @@ function M.setup(opts)
   nvim_utils.autocmd("ColorScheme", {
     desc = "explorer: refresh highlights",
     callback = function()
-      win.reset_hl()
-      win.ensure_hl()
-      git.clear_sign_cache() -- glyph widths may differ across fonts/themes
-      -- The project-aware accent in ensure_hl() reads S.root; no additional
-      -- action needed here.  The repo-existence cache is root-keyed, so a
-      -- colorscheme change (which doesn't change root) doesn't need a cache
-      -- clear.
+      win.refresh_hl() -- highlights + git sign glyph cache
       S.icon_fn = icons.resolve()
       if S.buf and api.nvim_buf_is_valid(S.buf) then
         render._paint()
