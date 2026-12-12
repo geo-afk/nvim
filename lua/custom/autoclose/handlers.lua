@@ -113,6 +113,80 @@ function M.handle_cr()
   return "<CR>"
 end
 
+-- Fast wrap grows over member access / calls / indexing that start at the
+-- same position, but stops before an operator expression: `foo.bar(1) + 2`
+-- wraps `foo.bar(1)`, not the whole sum.
+local STOP_AT = {}
+for _, t in ipairs({
+  "binary_expression",
+  "binary_operator",
+  "boolean_operator",
+  "comparison_operator",
+  "ternary_expression",
+  "conditional_expression",
+  "assignment",
+  "assignment_expression",
+  "assignment_statement",
+  "expression_list",
+  "variable_list",
+  "concatenated_string",
+}) do
+  STOP_AT[t] = true
+end
+
+---Fast wrap (Insert mode): move the closer right after the cursor past the
+---next expression.  `(|)foo.bar(x)` → `(|foo.bar(x))`.  Uses the largest
+---treesitter node starting there on the same line; without a parser, the
+---next run of non-blank characters.
+function M.fast_wrap()
+  local row, col = unpack(vim.api.nvim_win_get_cursor(0))
+  row = row - 1
+  local line = vim.api.nvim_get_current_line()
+  local closer = line:sub(col + 1, col + 1)
+  if not config.get("closers")[closer] then
+    return
+  end
+
+  local start = col + 1 -- 0-based column of the text after the closer
+  if start >= #line then
+    return
+  end
+  local stop -- 0-based exclusive end of the text to wrap
+  local ok, node = pcall(vim.treesitter.get_node, { pos = { row, start } })
+  if ok and node then
+    local nr, nc = node:start()
+    if nr == row and nc == start then
+      while true do
+        local parent = node:parent()
+        if not parent then
+          break
+        end
+        local pr, pc = parent:start()
+        local per = parent:end_()
+        if pr ~= row or pc ~= start or per ~= row or STOP_AT[parent:type()] then
+          break
+        end
+        node = parent
+      end
+      local er, ec = node:end_()
+      if er == row then
+        stop = ec
+      end
+    end
+  end
+  if not stop then
+    local _, e = line:find("^%S+", start + 1)
+    stop = e
+  end
+  if not stop or stop <= start then
+    return
+  end
+
+  local new = line:sub(1, col) .. line:sub(start + 1, stop) .. closer .. line:sub(stop + 1)
+  vim.api.nvim_buf_set_lines(0, row, row + 1, false, { new })
+  vim.api.nvim_win_set_cursor(0, { row + 1, col })
+end
+
 ---Smart skip-over handler for closing delimiters (non-quote)
 ---@param char string The typed character
 ---@return string

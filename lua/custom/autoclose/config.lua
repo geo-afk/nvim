@@ -70,6 +70,8 @@ M.defaults = {
     surround_delete = "<leader>ad", -- delete surrounding chars
     surround_replace = "<leader>ar", -- replace surrounding chars
     surround_node = "<leader>an", -- surround the treesitter node under cursor
+    surround_operator = "<leader>as", -- surround a motion: <leader>as{motion}{char} (dot-repeatable)
+    fast_wrap = "<M-e>", -- insert mode: move the closer after the cursor past the next expression
     toggle = "<leader>ua",          -- toggle autoclose globally
   },
 }

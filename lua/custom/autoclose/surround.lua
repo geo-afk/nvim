@@ -178,6 +178,72 @@ function M.node_surround()
   vim.api.nvim_buf_set_text(0, start_row, start_col, end_row, end_col, text)
 end
 
+-- ── Operator surround (dot-repeatable) ───────────────────────────────────────
+--
+--   <leader>as{motion}{char}   e.g. <leader>asiw"  <leader>as$)  <leader>asj{
+--
+-- The mapping marks `ask`; a dot-repeat calls the operatorfunc again without
+-- it, so the stored delimiters are reused instead of prompting.
+
+local op = { ask = false, open = nil, close = nil }
+
+local function prompt_delimiters(what)
+  vim.api.nvim_echo({ { ("Surround %s with: ( [ { < \" ' ` t=tag  <Esc> cancel"):format(what), "Question" } }, false, {})
+  local char = vim.fn.getcharstr()
+  vim.api.nvim_echo({ { "" } }, false, {})
+  if not char or char == "" or char:byte(1) == 27 then
+    return nil, nil
+  end
+  return resolve_delimiters(char)
+end
+
+---Mapping (expr): start the operator.
+function M.operator()
+  op.ask = true
+  vim.o.operatorfunc = "v:lua.require'custom.autoclose.surround'.opfunc"
+  return "g@"
+end
+
+---operatorfunc: wrap the text covered by the motion ('[ to '] marks).
+---@param motion_type "char"|"line"|"block"
+function M.opfunc(motion_type)
+  if op.ask then
+    op.ask = false
+    op.open, op.close = prompt_delimiters("motion")
+  end
+  if not op.open then
+    return
+  end
+
+  local s = vim.api.nvim_buf_get_mark(0, "[")
+  local e = vim.api.nvim_buf_get_mark(0, "]")
+  local srow, scol, erow = s[1] - 1, s[2], e[1] - 1
+  local last = vim.api.nvim_buf_get_lines(0, erow, erow + 1, false)[1] or ""
+  local ecol
+  if motion_type == "line" then
+    -- Whole lines: delimiters on their own lines at the first line's
+    -- indent, the wrapped lines indented one level (like vim-surround).
+    local body = vim.api.nvim_buf_get_lines(0, srow, erow + 1, false)
+    local indent = (body[1] or ""):match("^%s*")
+    local unit = vim.bo.expandtab and (" "):rep(vim.fn.shiftwidth()) or "\t"
+    local new = { indent .. vim.trim(op.open) }
+    for _, l in ipairs(body) do
+      new[#new + 1] = l == "" and l or (unit .. l)
+    end
+    new[#new + 1] = indent .. vim.trim(op.close)
+    vim.api.nvim_buf_set_lines(0, srow, erow + 1, false, new)
+    return
+  else
+    -- '] is the first byte of the last character: cover the whole char.
+    local ok, extra = pcall(vim.str_utf_end, last, e[2] + 1)
+    ecol = math.min(#last, e[2] + 1 + (ok and extra or 0))
+  end
+
+  -- Closing first so the opening position stays valid.
+  vim.api.nvim_buf_set_text(0, erow, ecol, erow, ecol, { op.close })
+  vim.api.nvim_buf_set_text(0, srow, scol, srow, scol, { op.open })
+end
+
 ---Delete the nearest surrounding pair (delimiters or tags)
 function M.delete_surround()
   local node, open, close = ts.get_pair_node()

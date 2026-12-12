@@ -151,6 +151,7 @@ loader.register({
       "<leader>ad",
       "<leader>ar",
       "<leader>an",
+      "<leader>as",
     },
     config = function(autoclose)
       autoclose.setup()

@@ -59,6 +59,10 @@ local function insert_maps()
   end
 
   maps["<BS>"] = { desc = "Smart backspace delete", fn = handlers.handle_backspace }
+  local fast_wrap = config.get("keymaps").fast_wrap
+  if fast_wrap and fast_wrap ~= "" then
+    maps[fast_wrap] = { desc = "Fast wrap: move closer past next expression", fn = handlers.fast_wrap, expr = false }
+  end
   maps["<CR>"] = { desc = "Smart CR brace expansion", fn = handlers.handle_cr }
   return maps
 end
@@ -73,7 +77,7 @@ function M.attach(buf)
     return
   end
   for lhs, m in pairs(insert_maps()) do
-    vim.keymap.set("i", lhs, m.fn, { buffer = buf, expr = true, desc = m.desc })
+    vim.keymap.set("i", lhs, m.fn, { buffer = buf, expr = m.expr ~= false, desc = m.desc })
   end
   vim.b[buf][ATTACHED] = true
 end
@@ -164,6 +168,11 @@ function M.setup(opts)
     vim.keymap.set("n", km.surround_normal, function()
       surround.word_surround()
     end, { desc = "Surround word under cursor" })
+  end
+
+  -- Operator surround: <leader>as{motion}{char}, dot-repeatable
+  if km.surround_operator then
+    vim.keymap.set("n", km.surround_operator, surround.operator, { expr = true, desc = "Surround motion" })
   end
 
   -- Normal mode surround treesitter node

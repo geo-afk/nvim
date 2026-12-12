@@ -22,6 +22,7 @@ $suites = @(
   "tests/sqls_spec.lua"
   "tests/lightbulb_spec.lua"
   "tests/autoclose_quote_check.lua"
+  "tests/autoclose_spec.lua"
   "tests/pack_lock_spec.lua"
   "tests/go_performance_spec.lua"
 )

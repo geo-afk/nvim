@@ -141,7 +141,8 @@ function M.open(opts)
   end, { ignore_clients = M.config.ignore_clients })
 end
 
----Reset the internal is_open guard in case an unhandled error left it stuck.
+---Close the open menu, if any (state is tied to its window, so it cannot
+---get stuck; kept for callers of the old API).
 function M.reset()
   require("custom.code_action.window").reset()
 end
@@ -181,13 +182,6 @@ function M.setup(user_opts)
   end, {
     desc = "Open the code action picker with preview pane open",
     range = true,
-  })
-
-  vim.api.nvim_create_user_command("CodeActionMenuReset", function()
-    M.reset()
-    vim.notify("Code action menu state reset", vim.log.levels.INFO, { title = "Code Actions" })
-  end, {
-    desc = "Reset code action menu state (use if the menu gets stuck)",
   })
 end
 

@@ -21,7 +21,9 @@ local M = {}
 local HL = highlights.HL
 local NS = highlights.NS
 
-local is_open = false
+-- The open menu, if any: tied to its window, so a menu whose window is gone
+-- (error, :only, closed elsewhere) never blocks the next one.
+local current = nil ---@type { win: integer, close: fun() }|nil
 
 local GROUPS = {
   { key = "quickfix", label = "Quick Fixes" },
@@ -602,8 +604,12 @@ end
 
 -- ── Reset ─────────────────────────────────────────────────────────────────────
 
+---Close the open menu, if any.
 function M.reset()
-  is_open = false
+  if current then
+    pcall(current.close)
+    current = nil
+  end
 end
 
 -- ── Main open function ────────────────────────────────────────────────────────
@@ -620,17 +626,17 @@ function M.open(items, source_win, source_buf, source_cursor, opts)
   local cfg_preview = cfg.preview or {}
   local km = cfg.keymaps or {}
 
-  if is_open then
-    vim.notify("Code action menu is already open", vim.log.levels.WARN, { title = "Code Actions" })
+  if current and vim.api.nvim_win_is_valid(current.win) then
+    vim.api.nvim_set_current_win(current.win) -- focus the open menu
     return
   end
+  current = nil
 
   if vim.tbl_isempty(items) then
     vim.notify("No code actions available", vim.log.levels.INFO, { title = "Code Actions" })
     return
   end
 
-  is_open = true
 
   -- ── State ─────────────────────────────────────────────────────────────────
 
@@ -680,7 +686,7 @@ function M.open(items, source_win, source_buf, source_cursor, opts)
     border = "rounded",
     title = " 󰌶 Code Actions ",
     title_pos = "left",
-    footer = " <CR> apply  K preview  / filter  q close ",
+    footer = " <CR>/1-9 apply  K preview  / filter  q close ",
     footer_pos = "center",
     zindex = 60,
     noautocmd = true,
@@ -757,7 +763,9 @@ function M.open(items, source_win, source_buf, source_cursor, opts)
       return
     end
     closed = true
-    is_open = false
+    if current and current.win == picker_win then
+      current = nil
+    end
     if filter_win and vim.api.nvim_win_is_valid(filter_win) then
       pcall(vim.api.nvim_win_close, filter_win, true)
       filter_win = nil
@@ -816,6 +824,14 @@ function M.open(items, source_win, source_buf, source_cursor, opts)
         })
       else
         local icon = kinds.get(row.item.action.kind)
+        local n = row_item_pos[idx]
+        if n and n <= 9 then
+          -- Quick key: pressing this number applies the action.
+          require("custom.ui.render").set_extmark(picker_buf, NS, rownr, 0, {
+            virt_text = { { tostring(n), HL.HeaderCount } },
+            virt_text_pos = "overlay",
+          })
+        end
         require("custom.ui.render").set_extmark(picker_buf, NS, rownr, 1, {
           end_col = 1 + #icon,
           hl_group = HL.Kind,
@@ -1347,8 +1363,18 @@ function M.open(items, source_win, source_buf, source_cursor, opts)
   -- ── Initial render + cursor ───────────────────────────────────────────────
 
   render_picker()
-  vim.api.nvim_win_set_cursor(picker_win, { first_item_row(rows), 0 })
+  -- Start on the server's preferred action when there is one, so <CR>
+  -- applies it.
+  local start_row = first_item_row(rows)
+  for i, row in ipairs(rows) do
+    if row.kind == "item" and row.item.action.isPreferred and not row.item.action.disabled then
+      start_row = i
+      break
+    end
+  end
+  vim.api.nvim_win_set_cursor(picker_win, { start_row, 0 })
   update_picker_status()
+  current = { win = picker_win, close = close }
 
   -- ── Keymaps ───────────────────────────────────────────────────────────────
 
@@ -1425,9 +1451,13 @@ function M.open(items, source_win, source_buf, source_cursor, opts)
   end)
   map_all(km_val("filter", "/"), open_filter_input)
 
+  -- Quick keys: 1-9 apply the numbered action directly.
   for n = 1, 9 do
     map(tostring(n), function()
-      go_to_item(n)
+      if item_row_at_pos(n) then
+        go_to_item(n)
+        execute_selected()
+      end
     end)
   end
 
