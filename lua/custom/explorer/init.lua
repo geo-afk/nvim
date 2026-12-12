@@ -181,6 +181,49 @@ local function watch_stop()
   end
 end
 
+-- ── Root switching ────────────────────────────────────────────────────────
+--
+-- Single place that changes S.root, so every caller (open, go_up, project
+-- switch) keeps recents, caches, git, the watcher and the project accent in
+-- sync.  Returns true when the root actually changed.
+--
+-- opts.keep_open_dirs  keep S.open_dirs (go_up wants the old root expanded)
+local function switch_root(new_root, opts)
+  opts = opts or {}
+  new_root = tree.norm(fn.fnamemodify(new_root, ":p"))
+  local old_root = S.root
+  if old_root == new_root then
+    return false
+  end
+
+  if old_root then
+    store.push_recent(old_root)
+  end
+  if not opts.keep_open_dirs then
+    -- Clear open dirs when switching projects to avoid showing stale state.
+    S.open_dirs = {}
+  end
+  S.scan_cache = {}
+  -- Re-check whether new_root is (inside) a git repository.
+  git.invalidate_repo_cache(new_root)
+  if not (S.active_buf_path and path_is_within(S.active_buf_path, new_root)) then
+    S.active_buf_path = nil
+  end
+
+  S.root = new_root
+
+  -- Only touch the window-dependent pieces once a window exists; open()
+  -- starts the watcher and draws the winbar itself on first open.
+  if old_root and S.win and api.nvim_win_is_valid(S.win) then
+    win.refresh_hl() -- project-aware accent depends on the root
+    win.update_winbar()
+    watch_start()
+  end
+  return true
+end
+
+M.switch_root = switch_root
+
 local function list_to_open_dirs(paths)
   local open_dirs = {}
   if type(paths) ~= "table" then
@@ -319,22 +362,7 @@ function M.open(opts)
 
   local requested_root = opts.root or (not needs_redetect and S.root) or find_project_root()
   local new_root = tree.norm(fn.fnamemodify(requested_root, ":p"))
-
-  -- Record the old root as a recent entry before switching
-  if S.root and S.root ~= new_root then
-    store.push_recent(S.root)
-    -- Clear open dirs when switching projects to avoid showing stale state
-    S.open_dirs = {}
-    -- Clear the scan cache to avoid stale entries from the old project
-    S.scan_cache = {}
-    -- Invalidate git repo cache for the new root so git.fetch() re-checks
-    -- whether new_root is actually a git repository.
-    git.invalidate_repo_cache(new_root)
-    -- Clear active path — it may belong to the old project.
-    S.active_buf_path = nil
-  end
-
-  S.root = new_root
+  local root_changed = switch_root(new_root)
 
   -- Seed the active-buffer path so the indicator appears on first paint.
   do
@@ -374,6 +402,9 @@ function M.open(opts)
   S.icon_fn = icons.resolve()
 
   if not (S.win and api.nvim_win_is_valid(S.win)) then
+    if root_changed then
+      win.refresh_hl() -- accent of the new project, before the first draw
+    end
     S.win = win.make_win(S.buf)
   else
     win.update_winbar()
@@ -573,9 +604,11 @@ function M.setup(opts)
     vim.notify("[explorer] pinned project root: " .. fn.fnamemodify(root, ":~"), vim.log.levels.INFO)
   end, { desc = "Pin current project root" })
 
-  vim.keymap.set("n", "<leader>e", function()
-    M.toggle()
-  end, { desc = "Toggle explorer" })
+  if km.toggle and km.toggle ~= "" then
+    vim.keymap.set("n", km.toggle, function()
+      M.toggle()
+    end, { desc = "Toggle explorer" })
+  end
 
   nvim_utils.autocmd("ColorScheme", {
     desc = "explorer: refresh highlights",

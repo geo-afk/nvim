@@ -107,7 +107,9 @@ M.defaults = {
     move = "m",
     toggle_hidden = ".",
     toggle_width = "zw",
-    fit_width = "<leader>ef",
+    -- Not under <leader>e: a buffer-local <leader>e… map makes the global
+    -- <leader>e toggle wait 'timeoutlen' while the explorer is focused.
+    fit_width = "zW",
     refresh = "R",
     add_project = "P",
     copy_path = "y",

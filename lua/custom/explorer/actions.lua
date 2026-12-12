@@ -10,6 +10,7 @@ local move_picker = require("custom.explorer.move")
 local store = require("custom.explorer.project_store")
 local ui = require("custom.explorer.ui")
 local search_ui = require("custom.explorer.search_ui")
+local fileops = require("custom.explorer.fileops")
 
 local api = vim.api
 local fn = vim.fn
@@ -240,20 +241,19 @@ local function delete_path_async(path, cb)
   remove_path_async(path, cb)
 end
 
-local function notify_lsp_rename(old_path, new_path)
-  for _, client in ipairs(vim.lsp.get_clients()) do
-    local file_ops = client.server_capabilities.workspace and client.server_capabilities.workspace.fileOperations
-    if file_ops and file_ops.didRename then
-      client.notify(vim.lsp.protocol.Methods.workspace_didRenameFiles, {
-        files = {
-          {
-            oldUri = vim.uri_from_fname(old_path),
-            newUri = vim.uri_from_fname(new_path),
-          },
-        },
-      })
-    end
+---Rename one path on disk with the full LSP + buffer handshake.
+---@return boolean ok, string? err
+local function rename_path(src, dest)
+  local is_dir = fn.isdirectory(src) == 1
+  local pair = { { old = src, new = dest, is_dir = is_dir } }
+  fileops.will_rename(pair) -- lets servers update imports first
+  fn.mkdir(tree.parent(dest), "p")
+  if fn.rename(src, dest) ~= 0 then
+    return false, "rename failed: " .. src .. " -> " .. dest
   end
+  fileops.rename_buffers(pair)
+  fileops.did_rename(pair)
+  return true
 end
 
 local function move_paths(paths, dest_dir)
@@ -280,15 +280,11 @@ local function move_paths(paths, dest_dir)
     if vim.uv.fs_stat(dest) then
       return false, "destination already exists: " .. dest
     end
-    fn.mkdir(tree.parent(dest), "p")
-    if fn.rename(src, dest) ~= 0 then
-      return false, "move failed: " .. src .. " -> " .. dest
+    local ok, err = rename_path(src, dest)
+    if not ok then
+      return false, err
     end
     moved[#moved + 1] = { old = src, new = dest }
-  end
-
-  for _, item in ipairs(moved) do
-    notify_lsp_rename(item.old, item.new)
   end
 
   return true, moved
@@ -416,12 +412,12 @@ function A.go_up()
     return
   end
   local old = S.root
-  S.root = up
-  S.scan_cache = {}
+  -- switch_root restarts the watcher, records the recent root, refreshes the
+  -- git repo cache, winbar and accent.  Keep the old root expanded.
+  require("custom.explorer").switch_root(up, { keep_open_dirs = true })
   S.open_dirs[old] = true
   render.render()
   git.fetch()
-  require("custom.explorer.win").update_winbar()
   vim.schedule(function()
     A.jump_to(old)
   end)
@@ -435,9 +431,24 @@ end
 -- FIX: was synchronous uv.fs_scandir in a tight loop — blocked the main
 -- thread on large directory trees.  Now uses async fs_scandir with a
 -- recursive continuation so Neovim stays responsive throughout.
+-- Never auto-expanded: huge, generated, or tool-internal folders. They can
+-- still be opened by hand.
+local EXPAND_SKIP = {
+  [".git"] = true,
+  node_modules = true,
+  vendor = true,
+  dist = true,
+  build = true,
+  target = true,
+  __pycache__ = true,
+  [".venv"] = true,
+  venv = true,
+}
+
 function A.expand_all(max_depth)
   max_depth = max_depth or 1
-  S.open_dirs = {}
+  -- Adds to the folders already open instead of replacing them.
+  local show_hidden = cfg.get().show_hidden
 
   local function expand_async(path, depth, done)
     if depth > max_depth then
@@ -457,7 +468,8 @@ function A.expand_all(max_depth)
           if not name then
             break
           end
-          if t == "directory" then
+          local hidden = name:sub(1, 1) == "." and not show_hidden
+          if t == "directory" and not hidden and not EXPAND_SKIP[name] then
             local abs = tree.join(path, name)
             S.open_dirs[abs] = true
             subdirs[#subdirs + 1] = abs
@@ -578,13 +590,29 @@ function A.delete()
     if not confirmed then
       return
     end
+
+    -- LSP first (servers may want to edit references), then close buffers
+    -- so a later :w cannot recreate a deleted file.
+    fileops.will_delete(paths)
+    local kept = fileops.close_buffers(paths)
+    if #kept > 0 then
+      vim.notify(
+        "[explorer] left open (unsaved changes):\n" .. table.concat(kept, "\n"),
+        vim.log.levels.WARN
+      )
+    end
+
     local pending = #paths
     local errors = {}
+    local deleted = {}
     local function check_done()
       pending = pending - 1
       if pending == 0 then
         if #errors > 0 then
           vim.notify("[explorer] errors during deletion:\n" .. table.concat(errors, "\n"), vim.log.levels.ERROR)
+        end
+        if #deleted > 0 then
+          fileops.did_delete(deleted)
         end
         marks.clear()
         A.refresh()
@@ -592,8 +620,11 @@ function A.delete()
     end
 
     for _, p in ipairs(paths) do
+      local was_dir = fn.isdirectory(p) == 1
       delete_path_async(p, function(ok, err)
-        if not ok then
+        if ok then
+          deleted[#deleted + 1] = { path = p, is_dir = was_dir }
+        else
           errors[#errors + 1] = tostring(err or ("failed to delete " .. p))
         end
         check_done()
@@ -625,12 +656,11 @@ function A.rename()
       vim.notify("[explorer] cannot move a folder into itself: " .. item.path, vim.log.levels.ERROR)
       return
     end
-    fn.mkdir(tree.parent(dest), "p")
-    if fn.rename(item.path, dest) ~= 0 then
-      vim.notify("[explorer] rename failed: " .. item.path .. " → " .. dest, vim.log.levels.ERROR)
+    local ok, err = rename_path(item.path, dest)
+    if not ok then
+      vim.notify("[explorer] " .. err, vim.log.levels.ERROR)
       return
     end
-    notify_lsp_rename(item.path, dest)
     marks.replace(item.path, dest)
     A.refresh()
     vim.schedule(function()
@@ -646,9 +676,7 @@ function A.move()
   marks.prune()
   local mc = marks.count()
 
-  -- Mirrors A.delete(): include directories in the fallback (single-item) path.
-  -- marks.selection() blocks directories to protect bulk-mark workflows, but
-  -- for explicit single-item moves the user should be able to move any entry.
+  -- Marked items, or the item under the cursor (file or directory).
   local paths
   if mc > 0 then
     paths = vim.tbl_keys(S.marks)
@@ -754,11 +782,10 @@ function A.toggle_mark()
     return
   end
   marks.toggle(item)
+  -- Advance to the next item; item lines are offset by the header rows.
   local row = api.nvim_win_get_cursor(S.win)[1]
-  local max = #S.items + 1
-  if max >= 2 then
-    pcall(api.nvim_win_set_cursor, S.win, { math.min(row + 1, max), 0 })
-  end
+  local last_line = search_ui.line_for_item(#S.items)
+  pcall(api.nvim_win_set_cursor, S.win, { math.min(row + 1, last_line), 0 })
 end
 
 function A.clear_filter()
@@ -794,23 +821,49 @@ function A.git_stage()
   end, "staged")
 end
 
--- FIX: was vim.ui.input — inconsistent with the rest of the UI.
--- Now uses ui.confirm to match the plugin's own popup style.
+-- Destructive, so the user picks an explicitly labelled action; there is no
+-- default that discards work.  Note `git restore --staged` alone only
+-- unstages; discarding staged edits needs --staged --worktree.
 function A.git_restore()
   local item = A.current_item()
-  ui.confirm({
-    title = " Git Restore ",
-    prompt = "Also restore staged changes?",
-    footer = " y yes   <Esc> no (working tree only) ",
-  }, function(include_staged)
+  local paths = selected_paths(marks.selection(item))
+  if #paths == 0 then
+    return
+  end
+  local target = #paths == 1 and rel_to_root(paths[1]) or (#paths .. " items")
+
+  local choices = {
+    {
+      label = "Unstage only (keep changes in the working tree)",
+      args = { "restore", "--staged" },
+      msg = "unstaged",
+    },
+    {
+      label = "Discard unstaged changes (cannot be undone)",
+      args = { "restore", "--worktree" },
+      msg = "discarded unstaged changes",
+    },
+    {
+      label = "Discard staged AND unstaged changes (cannot be undone)",
+      args = { "restore", "--staged", "--worktree" },
+      msg = "discarded all changes",
+    },
+  }
+
+  vim.ui.select(choices, {
+    prompt = "Git restore " .. target,
+    format_item = function(c)
+      return c.label
+    end,
+  }, function(choice)
+    if not choice then
+      return
+    end
     git_op(item, function(p)
-      local a = { "restore" }
-      if include_staged then
-        a[#a + 1] = "--staged"
-      end
+      local a = vim.deepcopy(choice.args)
       a[#a + 1] = "--"
       return vim.list_extend(a, p)
-    end, "restored")
+    end, choice.msg)
   end)
 end
 

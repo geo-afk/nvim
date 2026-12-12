@@ -132,25 +132,30 @@ end
 
 -- ── Git-repo cache ────────────────────────────────────────────────────────
 --
--- Avoids spawning `git status` when the explorer is opened in a non-git dir.
--- Keyed by root path.  Invalidated when the root changes (see M.invalidate_repo_cache).
+-- Maps an explorer root to its repository top level (or false when the root
+-- is not inside a repository).  The root may be a sub-folder of the repo
+-- (monorepo package, after go_up, :Explorer <path>), so search upwards for
+-- `.git` (a directory, or a file for worktrees/submodules).  Invalidated
+-- when the root changes (see M.invalidate_repo_cache).
 
-local _is_git_cache = {}
+local _toplevel_cache = {}
 
-local function is_git_repo(root)
-  local cached = _is_git_cache[root]
+---@return string|false toplevel normalised repository root, or false
+local function repo_toplevel(root)
+  local cached = _toplevel_cache[root]
   if cached ~= nil then
     return cached
   end
-  local ok = vim.uv.fs_stat(root .. "/.git") ~= nil
-  _is_git_cache[root] = ok
-  return ok
+  local found = root and vim.fs.root(root, ".git")
+  local top = found and require("custom.explorer.tree").norm(found) or false
+  _toplevel_cache[root] = top
+  return top
 end
 
 -- Called from init.lua when S.root changes to a new value.
 function M.invalidate_repo_cache(root)
   if root then
-    _is_git_cache[root] = nil
+    _toplevel_cache[root] = nil
   end
 end
 
@@ -174,16 +179,28 @@ local _fetch_timer = nil
 local STAT_NS = api.nvim_create_namespace("explorer_git_stat")
 M.STAT_NS = STAT_NS
 
-local function parse_numstat(stdout, root, out_tbl)
+-- `-z` output: fields are NUL-terminated and paths are never quoted or
+-- escaped, so names with spaces or non-ASCII characters parse correctly.
+local function split_nul(stdout)
+  return vim.split(stdout or "", "\0", { plain = true, trimempty = true })
+end
+
+-- `git diff --numstat -z`:
+--   normal:  "<added>\t<removed>\t<path>\0"
+--   rename:  "<added>\t<removed>\t\0<old>\0<new>\0"
+-- Paths are relative to the repository top level. Binary files show "-".
+local function parse_numstat(stdout, toplevel, out_tbl)
   local tree_mod = require("custom.explorer.tree")
-  for line in (stdout or ""):gmatch("[^\n]+") do
-    -- format: <added>\t<removed>\t<path>  (binary files show "-")
-    local a, r, path = line:match("^(%S+)\t(%S+)\t(.+)$")
-    if a and r and path then
-      path = path:gsub('^"', ""):gsub('"$', "")
-      -- Renames: "old => new" or "src/{old => new}/rest"
-      path = path:match("{.+ => (.+)}") or path:match(".+ => (.+)") or path
-      local abs = tree_mod.norm(root .. "/" .. path)
+  local tok = split_nul(stdout)
+  local i = 1
+  while i <= #tok do
+    local a, r, path = tok[i]:match("^(%S+)\t(%S+)\t(.*)$")
+    if a and path == "" then
+      path = tok[i + 2] -- rename: skip old path, keep new
+      i = i + 2
+    end
+    if a and path and path ~= "" then
+      local abs = tree_mod.norm(toplevel .. "/" .. path)
       local na = tonumber(a) or 0
       local nr = tonumber(r) or 0
       local cur = out_tbl[abs]
@@ -194,6 +211,31 @@ local function parse_numstat(stdout, root, out_tbl)
         out_tbl[abs] = { added = na, removed = nr }
       end
     end
+    i = i + 1
+  end
+end
+
+-- `git status --porcelain=v1 -z`:
+--   "XY <path>\0", and for renames/copies "XY <new>\0<old>\0".
+-- Paths are relative to the repository top level.
+local function parse_status(stdout, toplevel, out_tbl)
+  local tree_mod = require("custom.explorer.tree")
+  local tok = split_nul(stdout)
+  local i = 1
+  while i <= #tok do
+    local entry = tok[i]
+    if #entry >= 4 then
+      local xy = entry:sub(1, 2)
+      local path = entry:sub(4)
+      local ch = xy:sub(1, 1) ~= " " and xy:sub(1, 1) or xy:sub(2, 2)
+      if ch ~= " " and ch ~= "" then
+        out_tbl[tree_mod.norm(toplevel .. "/" .. path)] = ch
+      end
+      if xy:find("[RC]") then
+        i = i + 1 -- skip the original path of a rename/copy
+      end
+    end
+    i = i + 1
   end
 end
 
@@ -201,7 +243,7 @@ function M.fetch()
   if not cfg.get().show_git then
     return
   end
-  if not is_git_repo(S.root) then
+  if not repo_toplevel(S.root) then
     return
   end
 
@@ -214,6 +256,10 @@ function M.fetch()
     _fetch_timer = nil
 
     local root = S.root
+    local toplevel = repo_toplevel(root)
+    if not toplevel then
+      return
+    end
     local pending = 3 -- status + diff (unstaged) + diff --cached (staged)
     local new_git = {}
     local new_stats = {}
@@ -252,25 +298,22 @@ function M.fetch()
       M.apply()
     end
 
-    -- ── 1. git status --porcelain ────────────────────────────────────────
+    -- --no-optional-locks: these are read-only background refreshes. Without
+    -- it `git status` refreshes and rewrites .git/index under index.lock,
+    -- which makes a concurrent stage/restore fail ("index.lock exists") and
+    -- wakes the file watcher.
+    --
+    -- All three run inside `root` with the pathspec "." so a sub-folder
+    -- root only reports its own subtree; output paths are relative to the
+    -- repository top level, hence `toplevel` when building absolute paths.
+
+    -- ── 1. git status ─────────────────────────────────────────────────────
     vim.system(
-      { "git", "-C", root, "status", "--porcelain", "-u" },
+      { "git", "--no-optional-locks", "-C", root, "status", "--porcelain=v1", "-z", "-u", "--", "." },
       { text = true },
       vim.schedule_wrap(function(out)
         if (out.code or 1) == 0 then
-          local tree_mod = require("custom.explorer.tree")
-          for line in (out.stdout or ""):gmatch("[^\n]+") do
-            if #line >= 4 then
-              local xy = line:sub(1, 2)
-              local path = line:sub(4):match("^.+ %-> (.+)$") or line:sub(4)
-              path = path:gsub('^"', ""):gsub('"$', "")
-              local abs = tree_mod.norm(root .. "/" .. path)
-              local ch = xy:sub(1, 1) ~= " " and xy:sub(1, 1) or xy:sub(2, 2)
-              if ch and ch ~= " " and ch ~= "" then
-                new_git[abs] = ch
-              end
-            end
-          end
+          parse_status(out.stdout, toplevel, new_git)
         end
         maybe_done()
       end)
@@ -278,11 +321,11 @@ function M.fetch()
 
     -- ── 2. git diff --numstat (unstaged) ─────────────────────────────────
     vim.system(
-      { "git", "-C", root, "diff", "--numstat" },
+      { "git", "--no-optional-locks", "-C", root, "diff", "--numstat", "-z", "--", "." },
       { text = true },
       vim.schedule_wrap(function(out)
         if (out.code or 1) == 0 then
-          parse_numstat(out.stdout, root, new_stats)
+          parse_numstat(out.stdout, toplevel, new_stats)
         end
         maybe_done()
       end)
@@ -290,11 +333,11 @@ function M.fetch()
 
     -- ── 3. git diff --cached --numstat (staged) ───────────────────────────
     vim.system(
-      { "git", "-C", root, "diff", "--cached", "--numstat" },
+      { "git", "--no-optional-locks", "-C", root, "diff", "--cached", "--numstat", "-z", "--", "." },
       { text = true },
       vim.schedule_wrap(function(out)
         if (out.code or 1) == 0 then
-          parse_numstat(out.stdout, root, new_stats)
+          parse_numstat(out.stdout, toplevel, new_stats)
         end
         maybe_done()
       end)

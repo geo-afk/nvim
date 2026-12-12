@@ -35,8 +35,8 @@
 
 local S = require("custom.explorer.state")
 local search_ui = require("custom.explorer.search_ui")
+local tree = require("custom.explorer.tree")
 local api = vim.api
-local fn = vim.fn
 
 local M = {}
 
@@ -81,8 +81,11 @@ local function build_severity_maps()
   local file_sev = {}
 
   for _, d in ipairs(vim.diagnostic.get(nil)) do
+    -- Normalise to the tree's path form: on Windows buffer names use "\"
+    -- while tree items use "/", so raw names would never match.
     local bufname = api.nvim_buf_get_name(d.bufnr)
-    if bufname and bufname ~= "" then
+    bufname = bufname ~= "" and tree.norm(bufname) or bufname
+    if bufname ~= "" then
       local sev = d.severity
       local cur = file_sev[bufname]
       if not cur or (SEVERITY_PRIO[sev] or 0) > (SEVERITY_PRIO[cur] or 0) then
@@ -95,13 +98,13 @@ local function build_severity_maps()
   local dir_sev = {}
   for path, sev in pairs(file_sev) do
     local sev_prio = SEVERITY_PRIO[sev] or 0
-    local dir = fn.fnamemodify(path, ":h")
+    local dir = tree.parent(path)
     while dir and #dir >= #root do
       local cur = dir_sev[dir]
       if not cur or sev_prio > (SEVERITY_PRIO[cur] or 0) then
         dir_sev[dir] = sev
       end
-      local parent = fn.fnamemodify(dir, ":h")
+      local parent = tree.parent(dir)
       if parent == dir then
         break
       end -- reached filesystem root

@@ -200,11 +200,12 @@ local function prompt_float(opts)
     if not api.nvim_win_is_valid(win) then
       return
     end
-    vim.cmd("startinsert!")
+    -- Write the default as text (the prompt line is the last line). Feeding
+    -- it as keys would interpret names containing "<...>" as key codes.
     if default ~= "" then
-      local keys = api.nvim_replace_termcodes(default, true, false, true)
-      api.nvim_feedkeys(keys, "i", false)
+      api.nvim_buf_set_lines(buf, -2, -1, false, { prompt .. default })
     end
+    vim.cmd("startinsert!")
   end)
 end
 
@@ -443,7 +444,7 @@ function M.help()
         { key_label(km.go_up), "move explorer root to parent directory" },
         { key_label(km.toggle_width), "temporarily expand explorer width" },
         { key_label(km.fit_width), "fit explorer width to visible rows" },
-        { key_label(km.expand_all), "expand one level of directories" },
+        { key_label(km.expand_all), ("expand directories %d levels deep"):format(cfg.get().expand_all_depth or 2) },
         { key_label(km.collapse_all), "collapse every open directory" },
       },
     },

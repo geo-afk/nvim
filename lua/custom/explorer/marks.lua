@@ -1,5 +1,6 @@
 -- custom/explorer/marks.lua
--- S.items[i] → 0-based row = i  (header row 0, item 1 at row 1)
+-- Marks are drawn as a right-aligned badge so they never cover the git sign
+-- in the left 2-column slot. Files and directories can both be marked.
 
 local S = require("custom.explorer.state")
 local search_ui = require("custom.explorer.search_ui")
@@ -7,7 +8,7 @@ local api = vim.api
 
 local M = {}
 
-local MARK_SIGN = "● "
+local MARK_SIGN = " ●"
 local MARK_HL = "ExplorerMark"
 
 function M.setup_hl()
@@ -17,7 +18,7 @@ function M.setup_hl()
 end
 
 function M.toggle(item)
-  if not item or item.is_dir then
+  if not item then
     return
   end
   S.marks[item.path] = S.marks[item.path] and nil or true
@@ -59,7 +60,7 @@ function M.selection(fallback)
   if #paths > 0 then
     return paths
   end
-  if fallback and not fallback.is_dir then
+  if fallback then
     return { fallback.path }
   end
   return {}
@@ -74,9 +75,8 @@ function M.apply()
   for i, item in ipairs(S.items) do
     if S.marks[item.path] then
       pcall(require("custom.ui.render").set_extmark, buf, S.mark_ns, search_ui.row_for_item(i), 0, {
-        end_col = 2,
         virt_text = { { MARK_SIGN, MARK_HL } },
-        virt_text_pos = "overlay",
+        virt_text_pos = "right_align",
         priority = 30,
       })
     end

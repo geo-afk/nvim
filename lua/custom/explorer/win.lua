@@ -269,6 +269,15 @@ function M.ensure_hl()
   def("ExplorerPopupDangerTitle", { bg = float_bg, fg = warn_fg, bold = true })
 end
 
+---Re-derive every explorer highlight (e.g. after the root's project type
+---changes, which changes the accent).  ensure_hl() alone is a no-op once the
+---groups exist.
+function M.refresh_hl()
+  M.reset_hl()
+  M.ensure_hl()
+  git.clear_sign_cache()
+end
+
 function M.reset_hl()
   -- NOTE: Explorer*Line groups have been intentionally removed.
   -- Git status is now shown only via the sign-column icon; there are no
