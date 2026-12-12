@@ -246,18 +246,11 @@ loader.register({
       "WorkspaceRemove",
       "WorkspaceClear",
     },
-    -- keys = {
-    --   "<leader>vs",
-    --   "<leader>vr",
-    --   "<leader>vt",
-    --   "<leader>vp",
-    -- },
-
     keys = {
       { "<leader>v", group = "Workspace Manager", icon = { icon = "󰸍 ", hl = "MiniIconsBlue" } },
-      { "<leader>vs", desc = "Stached Workspaces" },
+      { "<leader>vs", desc = "Stashed Workspaces" },
       { "<leader>vr", desc = "Restore Workspace" },
-      { "<leader>vt", desc = "Stach Workspace" },
+      { "<leader>vt", desc = "Stash Workspace" },
       { "<leader>vp", desc = "Restore" },
     },
     config = function(workspace_manager)

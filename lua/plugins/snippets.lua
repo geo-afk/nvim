@@ -6,14 +6,8 @@
 -- =============================================================================
 
 vim.pack.add({
-  {
-    src = "https://github.com/L3MON4D3/LuaSnip",
-    build = (function()
-      if vim.fn.executable("make") == 1 then
-        return "make install_jsregexp"
-      end
-    end)(),
-  },
+  -- jsregexp is built by the PackChanged hook in plugins/init.lua.
+  { src = "https://github.com/L3MON4D3/LuaSnip" },
   { src = "https://github.com/rafamadriz/friendly-snippets" },
 })
 

@@ -58,15 +58,11 @@ opt.tabstop = 2
 opt.shiftwidth = 2
 opt.softtabstop = 2
 opt.expandtab = true
-opt.smartindent = true -- new config uses true; old used false – keeping new
-opt.autoindent = true -- from old (new didn't set it)
-opt.cindent = false -- from old (new didn't set, keep disabled)
+opt.smartindent = true
 
 -- ── Search ────────────────────────────────────────────────────────────────────
 opt.ignorecase = true
 opt.smartcase = true
-opt.hlsearch = true
-opt.incsearch = true
 opt.inccommand = "split" -- from old: live substitution preview
 
 -- [0.12-new] 'maxsearchcount' caps searchcount() results
@@ -162,14 +158,10 @@ opt.wildignore = "*.o,*.pyc,*/.git/*,*/node_modules/*"
 
 -- ── Plugin / framework globals ───────────────────────────────────────────────
 vim.g.have_nerd_font = true -- from old
-vim.g.root_spec = { "lsp", { ".git", "lua" }, "cwd" } -- from old
 
 -- Disable built‑in netrw (old config)
 vim.g.loaded_netrw = 1
 vim.g.loaded_netrwPlugin = 1
-
--- Default comment string (Lua style)
-vim.bo.commentstring = "-- %s"
 
 -- ── Shell configuration ───────────────────────────────────────────────────────
 -- Prefers PowerShell (pwsh / powershell) for Neovim's internal commands, external tools,
@@ -188,20 +180,9 @@ if powershell then
     "-NoLogo -NoProfile -ExecutionPolicy RemoteSigned -Command [Console]::InputEncoding=[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new();$PSDefaultParameterValues['Out-File:Encoding']='utf8';$PSStyle.OutputRendering='plaintext';Remove-Alias -Force -ErrorAction SilentlyContinue tee;"
   opt.shellredir = '2>&1 | %%{ "$_" } | Out-File %s; exit $LastExitCode'
   opt.shellpipe = '2>&1 | %%{ "$_" } | tee %s; exit $LastExitCode'
-elseif fn.executable("nu") == 1 then
-  opt.shell = "nu"
-  opt.shellcmdflag = "--stdin --no-newline -c"
-  opt.shellredir = "out+err> %s"
-  opt.shellpipe = "| complete"
-    .. " | update stderr { ansi strip }"
-    .. " | tee { get stderr | save --force --raw %s }"
-    .. " | into record"
 end
 
 vim.filetype.add({
-  extension = {
-    html = "html",
-  },
   pattern = {
     ["[jt]sconfig.*.json"] = "jsonc",
   },

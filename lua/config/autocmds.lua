@@ -8,6 +8,7 @@ local AQ = augroup("AutoQuickfix", { clear = true })
 
 -- ── Angular: project setup ────────────────────────────────────────────────────
 autocmd("FileType", {
+  group = G,
   pattern = { "typescript", "html" },
   callback = function(ev)
     local utils = require("utils")
@@ -126,17 +127,15 @@ autocmd("BufReadPost", {
 })
 
 -- ── Auto-resize splits ────────────────────────────────────────────────────────
-autocmd("VimResized", {
-  group = G,
-  callback = function()
-    vim.cmd("tabdo wincmd =")
-  end,
-})
-
+-- `tabdo` leaves the last tab current, so return to the tab we started on.
 autocmd("VimResized", {
   group = RS,
   callback = function()
+    local tab = vim.api.nvim_get_current_tabpage()
     vim.cmd("tabdo wincmd =")
+    if vim.api.nvim_tabpage_is_valid(tab) then
+      vim.api.nvim_set_current_tabpage(tab)
+    end
   end,
 })
 
@@ -178,8 +177,6 @@ autocmd("TabClosedPre", {
   end,
 })
 
--- ── CmdlineLeavePre hook (0.12-new) ──────────────────────────────────────────
-autocmd("CmdlineLeavePre", { group = G, desc = "[0.12] CmdlineLeavePre hook", callback = function() end })
 
 -- ── LSP progress via nvim_echo (0.12-enhanced) ───────────────────────────────
 autocmd("LspProgress", {
@@ -203,32 +200,20 @@ autocmd("LspProgress", {
   end,
 })
 
--- ── Smart hlsearch ────────────────────────────────────────────────────────────
-autocmd("InsertEnter", {
-  group = G,
-  callback = function()
-    vim.opt.hlsearch = false
-  end,
-})
-autocmd("InsertLeave", {
-  group = G,
-  callback = function()
-    if vim.v.hlsearch == 1 then
-      vim.opt.hlsearch = true
-    end
-  end,
-})
-
--- ── DiffTextAdd / FloatBorder highlights (0.12-new) ─────────────────────────
+-- ── 0.12 highlight groups, derived from the active colorscheme ──────────────
+-- (Previously hard-coded tokyonight hex values, applied on top of astrodark.)
 autocmd("ColorScheme", {
   group = G,
   pattern = "*",
   callback = function()
-    vim.api.nvim_set_hl(0, "DiffTextAdd", { bg = "#1c3a2a", fg = "#73daca", update = true })
-    vim.api.nvim_set_hl(0, "FloatBorder", { fg = "#7dcfff", update = true })
-    vim.api.nvim_set_hl(0, "SnippetTabstopActive", { underline = true, sp = "#e0af68" })
-    vim.api.nvim_set_hl(0, "PmenuBorder", { fg = "#414868" })
-    vim.api.nvim_set_hl(0, "PmenuShadow", { bg = "#1a1b26" })
+    local function get(name)
+      return vim.api.nvim_get_hl(0, { name = name, link = false })
+    end
+    local diff_add, diff_text, warn = get("DiffAdd"), get("DiffText"), get("DiagnosticWarn")
+    vim.api.nvim_set_hl(0, "DiffTextAdd", { bg = diff_text.bg or diff_add.bg, fg = diff_add.fg, bold = true })
+    vim.api.nvim_set_hl(0, "SnippetTabstopActive", { underline = true, sp = warn.fg })
+    vim.api.nvim_set_hl(0, "PmenuBorder", { link = "FloatBorder" })
+    vim.api.nvim_set_hl(0, "PmenuShadow", { link = "FloatShadow" })
   end,
 })
 

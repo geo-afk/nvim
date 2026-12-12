@@ -6,7 +6,58 @@
 --    2. Runs its own setup() with pcall guards
 -- =============================================================================
 
--- Build hooks (must be registered before vim.pack.add)
+-- Build hooks (must be registered before vim.pack.add).
+-- vim.pack has no `build` field in its specs, so post-install steps live here.
+
+---Run a shell build step inside a plugin directory and report the outcome.
+---@param name string
+---@param path string
+---@param cmd string[]
+local function run_build(name, path, cmd)
+  if vim.fn.executable(cmd[1]) ~= 1 then
+    vim.notify(("[pack] %s: skipped build, `%s` not found"):format(name, cmd[1]), vim.log.levels.WARN)
+    return
+  end
+  vim.system(cmd, { cwd = path, text = true }, function(res)
+    vim.schedule(function()
+      if res.code == 0 then
+        vim.notify(("[pack] %s: built"):format(name), vim.log.levels.INFO)
+      else
+        vim.notify(
+          ("[pack] %s: build failed (%d)\n%s"):format(name, res.code, res.stderr or ""),
+          vim.log.levels.ERROR
+        )
+      end
+    end)
+  end)
+end
+
+---Load a lazily registered plugin so its commands exist, then run one.
+---@param name string
+---@param command string
+local function run_plugin_command(name, command)
+  pcall(vim.cmd.packadd, name)
+  local ok, err = pcall(vim.cmd, command)
+  if not ok then
+    vim.notify(("[pack] %s: %s failed: %s"):format(name, command, err), vim.log.levels.WARN)
+  end
+end
+
+local builds = {
+  ["telescope-fzf-native.nvim"] = function(name, path)
+    run_build(name, path, { "make" })
+  end,
+  ["LuaSnip"] = function(name, path)
+    run_build(name, path, { "make", "install_jsregexp" })
+  end,
+  ["nvim-treesitter"] = function(name)
+    run_plugin_command(name, "TSUpdate")
+  end,
+  ["mason.nvim"] = function(name)
+    run_plugin_command(name, "MasonUpdate")
+  end,
+}
+
 vim.api.nvim_create_autocmd("PackChanged", {
   group = vim.api.nvim_create_augroup("pack_changed", { clear = true }),
   callback = function(ev)
@@ -14,14 +65,9 @@ vim.api.nvim_create_autocmd("PackChanged", {
       return
     end
     local name = ev.data.spec.name
-    if name == "nvim-treesitter" then
-      pcall(function()
-        vim.cmd("TSUpdate")
-      end)
-    elseif name == "mason.nvim" then
-      pcall(function()
-        vim.cmd("MasonUpdate")
-      end)
+    local build = builds[name]
+    if build then
+      build(name, ev.data.path)
     end
   end,
 })
@@ -195,36 +241,11 @@ loader.register({
     keys = { "<leader>xx", "<leader>xX", "<leader>xs", "<leader>xl", "<leader>xL", "<leader>xQ" },
   },
 
-  -- Tasks and Debugging.
+  -- Tasks and Debugging. No `cond` gate: it was evaluated once at startup, so
+  -- launching Neovim outside a project disabled these for the whole session.
+  -- They are already lazy (cmd/keys only), so they cost nothing until used.
   {
     mod = "plugins.overseer",
-    cond = function()
-      return vim.fs.root(0, {
-        "go.mod",
-        "go.work",
-        "package.json",
-        "angular.json",
-        "pyproject.toml",
-        "setup.py",
-        "setup.cfg",
-        "requirements.txt",
-        "Pipfile",
-        "poetry.lock",
-        "manage.py",
-        ".python-version",
-        ".git",
-        "Makefile",
-        "makefile",
-        "GNUmakefile",
-        "CMakeLists.txt",
-        "compile_commands.json",
-        "justfile",
-        "Justfile",
-        ".justfile",
-        "Taskfile.yml",
-        "Taskfile.yaml",
-      }) ~= nil or vim.tbl_contains({ "go", "python", "javascript", "typescript", "c", "cpp" }, vim.bo.filetype)
-    end,
     cmd = { "OverseerRun", "OverseerToggle", "OverseerBuild" },
     keys = {
       { "<leader>o", group = "Tasks", icon = { icon = "󱗗 ", hl = "MiniIconsAzure" } },
@@ -240,9 +261,6 @@ loader.register({
   },
   {
     mod = "plugins.dap",
-    cond = function()
-      return vim.fs.root(0, { "go.mod", "package.json", "angular.json", ".git", "Makefile", "justfile" }) ~= nil
-    end,
     cmd = { "DapContinue", "DapToggleBreakpoint", "DapStepOver", "DapStepInto", "DapStepOut" },
     keys = {
       { "<leader>d", group = "Debug", icon = { icon = "󰃤 ", hl = "MiniIconsRed" } },

@@ -40,6 +40,28 @@ local function setup_diagnostics()
   })
 end
 
+-- Linked-editing state per client (the 0.12 API toggles per client, not buffer).
+local linked_editing_enabled = {}
+
+---Set a buffer-local mapping unless a buffer-local mapping for `lhs` already
+---exists (e.g. swag_hover's smart `K`/`gd` in Go buffers, set on FileType,
+---which would otherwise be clobbered when the LSP attaches afterwards).
+---@param buf integer
+---@param lhs string
+---@param rhs string|function
+---@param opts table
+local function map_if_free(buf, lhs, rhs, opts)
+  local existing = vim.api.nvim_buf_call(buf, function()
+    return vim.fn.maparg(lhs, "n", false, true)
+  end)
+  -- Replace our own "LSP:" maps and Neovim's default "vim.lsp.buf.*()" maps.
+  local desc = existing.desc or ""
+  if existing.buffer == 1 and not (desc:match("^LSP:") or desc:match("^vim%.lsp%.")) then
+    return
+  end
+  vim.keymap.set("n", lhs, rhs, opts)
+end
+
 -- ── Shared LspAttach handler ──────────────────────────────────────────────────
 local function setup_attach()
   vim.api.nvim_create_autocmd("LspAttach", {
@@ -62,7 +84,7 @@ local function setup_attach()
 
       -- Navigation (grn/gra/grr/gri/K are Neovim defaults; extras below)
       if client:supports_method("textDocument/definition") then
-        vim.keymap.set("n", "gd", vim.lsp.buf.definition, opts("LSP: Definition"))
+        map_if_free(buf, "gd", vim.lsp.buf.definition, opts("LSP: Definition"))
         vim.keymap.set("n", "<S-j>", function()
           require("utils.peek").peek_definition()
         end, opts("Peek Definition"))
@@ -76,8 +98,8 @@ local function setup_attach()
         local function hover()
           vim.lsp.buf.hover({ border = "rounded", focusable = true })
         end
-        vim.keymap.set("n", "<C-k>", hover, opts("LSP: Hover documentation"))
-        vim.keymap.set("n", "K", hover, opts("LSP: Hover documentation"))
+        -- <C-k> is left alone: it is global window navigation (config/keymaps.lua).
+        map_if_free(buf, "K", hover, opts("LSP: Hover documentation"))
       end
 
       if client:supports_method("textDocument/signatureHelp") then
@@ -101,24 +123,7 @@ local function setup_attach()
         require("utils.peek").peek_diagnostics()
       end, opts("Peek Diagnostics"))
 
-      if client:supports_method("textDocument/codeAction") then
-        vim.keymap.set({ "n", "x" }, "<leader>ca", function()
-          local ok_module, code_action = pcall(require, "custom.code_action")
-          if not ok_module then
-            vim.notify("Code action module failed: " .. tostring(code_action), vim.log.levels.ERROR, {
-              title = "Code Actions",
-            })
-            return
-          end
-
-          local ok, err = pcall(code_action.open, {
-            bufnr = buf,
-          })
-          if not ok then
-            vim.notify("Code action menu failed: " .. tostring(err), vim.log.levels.ERROR, { title = "Code Actions" })
-          end
-        end, opts("Code Action"))
-      end
+      -- <leader>ca / <leader>cA are mapped globally by custom.code_action.setup().
 
       -- Inlay hints toggle
       if client:supports_method("textDocument/inlayHint") then
@@ -131,9 +136,12 @@ local function setup_attach()
       end
 
       -- [0.12-new] Document colour decorations (Restricted for performance)
+      -- On by default in 0.12; opt every other filetype out per buffer. (A
+      -- global disable cannot be overridden per buffer: the client check
+      -- falls back to the global flag.)
       local color_fts = { css = true, scss = true, less = true, html = true, typescriptreact = true, javascriptreact = true }
-      if client:supports_method("textDocument/documentColor") and color_fts[vim.bo[buf].filetype] then
-        pcall(vim.lsp.document_color.enable, true, buf, { style = "background" })
+      if client:supports_method("textDocument/documentColor") and not color_fts[vim.bo[buf].filetype] then
+        vim.lsp.document_color.enable(false, { bufnr = buf })
       end
 
       -- [0.12-new] Code lens
@@ -151,14 +159,15 @@ local function setup_attach()
 
       -- [0.12-new] Linked editing range
       if client:supports_method("textDocument/linkedEditingRange") then
+        local client_id = client.id
         vim.keymap.set("n", "<leader>ce", function()
-          local next = not vim.b[buf].lsp_linked_editing_enabled
-          vim.b[buf].lsp_linked_editing_enabled = next
-          -- Toggle via built-in (available in 0.12 nightly) or use vim.lsp.buf
-          if vim.lsp.buf.linked_editing_range then
-            vim.lsp.buf.linked_editing_range()
-          end
-          vim.notify("Linked Editing " .. (next and "enabled" or "disabled"), vim.log.levels.INFO)
+          local next = not linked_editing_enabled[client_id]
+          linked_editing_enabled[client_id] = next
+          vim.lsp.linked_editing_range.enable(next, { client_id = client_id })
+          vim.notify(
+            ("Linked editing %s (%s)"):format(next and "enabled" or "disabled", client.name),
+            vim.log.levels.INFO
+          )
         end, opts("[0.12] Toggle linked editing ranges"))
       end
 
@@ -171,10 +180,6 @@ local function setup_attach()
 
       if server_capabilities ~= nil then
         if server_capabilities.documentHighlightProvider then
-          vim.api.nvim_set_hl(0, "LspReferenceRead", { link = "MatchParen" })
-          vim.api.nvim_set_hl(0, "LspReferenceText", { link = "MatchParen" })
-          vim.api.nvim_set_hl(0, "LspReferenceWrite", { link = "MatchParen" })
-
           local hl_group = vim.api.nvim_create_augroup("lsp_doc_hl_" .. buf, { clear = true })
           vim.api.nvim_create_autocmd("CursorHold", {
             buffer = buf,
@@ -218,7 +223,6 @@ M.servers = {
   angularls = "angularls",
   tailwindcss = "tailwindcss",
 
-  -- Add these two:
   docker_language_server = "docker-language-server", -- Mason name
   clangd = "clangd",
   pyright = "pyright",
@@ -269,7 +273,6 @@ function M.setup_lsps()
     end
   end
 
-  -- test_lsp()
 end
 -- ── Utility commands ──────────────────────────────────────────────────────────
 local function setup_commands()
@@ -296,10 +299,10 @@ end
 
 -- ── Handler Guards ────────────────────────────────────────────────────────────
 local function setup_handler_guards()
+  -- Only methods that still dispatch through vim.lsp.handlers. Since 0.11,
+  -- hover and signatureHelp use their own callbacks and never reach these.
   local guarded_methods = {
     "textDocument/documentHighlight",
-    "textDocument/hover",
-    "textDocument/signatureHelp",
     "textDocument/documentSymbol",
   }
 
@@ -319,6 +322,22 @@ end
 
 -- ── Public entry point ────────────────────────────────────────────────────────
 function M.setup()
+  -- Document colours render as backgrounds; LspAttach limits them to the
+  -- colour-heavy filetypes.
+  vim.lsp.document_color.enable(true, nil, { style = "background" })
+
+  -- LSP reference highlights (set once instead of on every LspAttach).
+  local function set_reference_hl()
+    vim.api.nvim_set_hl(0, "LspReferenceRead", { link = "MatchParen" })
+    vim.api.nvim_set_hl(0, "LspReferenceText", { link = "MatchParen" })
+    vim.api.nvim_set_hl(0, "LspReferenceWrite", { link = "MatchParen" })
+  end
+  set_reference_hl()
+  vim.api.nvim_create_autocmd("ColorScheme", {
+    group = vim.api.nvim_create_augroup("config_lsp_hl", { clear = true }),
+    callback = set_reference_hl,
+  })
+
   setup_diagnostics()
   setup_attach()
   setup_commands()

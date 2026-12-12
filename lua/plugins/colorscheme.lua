@@ -1,37 +1,20 @@
 -- =============================================================================
---  plugins/colorscheme.lua  ·  tokyonight
+--  plugins/colorscheme.lua  ·  astrotheme (astrodark)
+--
+--  Theme-specific highlight tweaks live in the ColorScheme autocmd in
+--  config/autocmds.lua and derive their colours from the active theme.
 -- =============================================================================
-vim.pack.add({ { src = "https://github.com/folke/tokyonight.nvim" } })
-vim.pack.add({ { src = "https://github.com/geo-afk/theme.nvim" } })
 vim.pack.add({ { src = "https://github.com/AstroNvim/astrotheme" } })
+vim.pack.add({ { src = "https://github.com/geo-afk/theme.nvim" } })
 
+-- To switch to theme.nvim:
 -- local c_ok, c_theme = pcall(require, "theme")
-local ok, tokyonight = pcall(require, "tokyonight")
-local a_ok, astro = pcall(require, "astrotheme")
-
-if ok then
-  tokyonight.setup({
-    style = "night",
-    transparent = false,
-    styles = {
-      comments = { italic = true },
-      keywords = { italic = true },
-      functions = {},
-      variables = {},
-    },
-    on_highlights = function(hl, _)
-      -- [0.12-new] nvim_set_hl update=true used in autocmds.lua for partial
-      -- updates; here we set full definitions via the theme hook.
-      hl.DiffTextAdd = { bg = "#1c3a2a", fg = "#73daca" }
-    end,
-  })
-end
-
 -- if c_ok then
 --   c_theme.setup()
 -- end
 
-if a_ok then
+local ok, astro = pcall(require, "astrotheme")
+if ok then
   astro.setup()
   vim.cmd("colorscheme astrodark")
 end

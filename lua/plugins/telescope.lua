@@ -5,12 +5,8 @@
 vim.pack.add({
   { src = "https://github.com/nvim-telescope/telescope.nvim" },
   { src = "https://github.com/nvim-lua/plenary.nvim" },
-  {
-    src = "https://github.com/nvim-telescope/telescope-fzf-native.nvim",
-    build = (function()
-      return vim.fn.executable("make") == 1 and "make" or nil
-    end)(),
-  },
+  -- Built by the PackChanged hook in plugins/init.lua.
+  { src = "https://github.com/nvim-telescope/telescope-fzf-native.nvim" },
   { src = "https://github.com/nvim-telescope/telescope-ui-select.nvim" },
 })
 
