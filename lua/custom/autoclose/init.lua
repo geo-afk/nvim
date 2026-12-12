@@ -11,9 +11,102 @@ local surround = require("custom.autoclose.surround")
 local M = {}
 local did_setup = false
 
+-- ── Insert-mode mappings (buffer-local) ─────────────────────────────────────
+--
+-- Pairing maps are attached per buffer, only where pairing applies (file
+-- buffers in enabled filetypes; see rules.buffer_enabled).  Prompts,
+-- pickers, terminals and disabled filetypes never run autoclose code, and
+-- other plugins' buffer-local maps there are left alone.
+
+local ATTACHED = "autoclose_attached"
+
+---Insert-mode lhs → expr callback for the configured pairs.
+local function insert_maps()
+  local maps = {}
+  local pairs_map = config.get("pairs")
+
+  for open, close in pairs(pairs_map) do
+    if open == close then
+      -- Identical delimiters (quotes): skip-over vs pair vs raw insert.
+      maps[open] = {
+        desc = "Smart quote: " .. open,
+        fn = function()
+          return handlers.handle_quote(open, rules.can_close(open, close))
+        end,
+      }
+    else
+      maps[open] = {
+        desc = "Smart close: " .. open,
+        fn = function()
+          if rules.can_close(open, close) then
+            return open .. close .. handlers.LEFT
+          end
+          return open
+        end,
+      }
+    end
+  end
+
+  for closer in pairs(config.get("closers")) do
+    if pairs_map[closer] ~= closer then
+      maps[closer] = {
+        desc = "Smart skip: " .. closer,
+        fn = function()
+          return handlers.handle_close(closer)
+        end,
+      }
+    end
+  end
+
+  maps["<BS>"] = { desc = "Smart backspace delete", fn = handlers.handle_backspace }
+  maps["<CR>"] = { desc = "Smart CR brace expansion", fn = handlers.handle_cr }
+  return maps
+end
+
+---Attach the insert-mode maps to `buf` when pairing applies there.
+---@param buf integer
+function M.attach(buf)
+  if not vim.api.nvim_buf_is_valid(buf) or vim.b[buf][ATTACHED] then
+    return
+  end
+  if not rules.buffer_enabled(buf) then
+    return
+  end
+  for lhs, m in pairs(insert_maps()) do
+    vim.keymap.set("i", lhs, m.fn, { buffer = buf, expr = true, desc = m.desc })
+  end
+  vim.b[buf][ATTACHED] = true
+end
+
+---Remove the insert-mode maps from `buf`.
+---@param buf integer
+function M.detach(buf)
+  if not vim.api.nvim_buf_is_valid(buf) or not vim.b[buf][ATTACHED] then
+    return
+  end
+  for lhs in pairs(insert_maps()) do
+    pcall(vim.keymap.del, "i", lhs, { buffer = buf })
+  end
+  vim.b[buf][ATTACHED] = nil
+end
+
+---Re-evaluate `buf` (filetype/buftype may have changed since attaching).
+local function sync(buf)
+  if rules.buffer_enabled(buf) then
+    M.attach(buf)
+  else
+    M.detach(buf)
+  end
+end
+
 ---Toggle smart editing globally
 function M.toggle()
   config.current.enabled = not config.current.enabled
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.api.nvim_buf_is_loaded(buf) then
+      sync(buf)
+    end
+  end
   local status = config.current.enabled and "enabled" or "disabled"
   vim.notify("[autoclose] smart context editing " .. status, vim.log.levels.INFO)
 end
@@ -29,64 +122,32 @@ function M.setup(opts)
   -- Merge configurations
   config.current = vim.tbl_deep_extend("force", config.defaults, opts or {})
 
-  -- ── 1. Create User Commands ──────────────────────────────────────────────────
   vim.api.nvim_create_user_command("AutoCloseToggle", function()
     M.toggle()
   end, { desc = "Toggle smart editing globally" })
 
-  -- ── 2. Register Autoclose Keymaps ────────────────────────────────────────────
-  local pairs_map = config.get("pairs")
-  local closers = config.get("closers")
-
-  -- Set up pairing keymaps
-  for open, close in pairs(pairs_map) do
-    if open == close then
-      -- Identical delimiters (quotes): use dedicated handler that properly
-      -- distinguishes skip-over vs pair-insert vs raw-insert
-      vim.keymap.set("i", open, function()
-        local can_pair = rules.can_close(open, close)
-        return handlers.handle_quote(open, can_pair)
-      end, { expr = true, desc = "Smart quote: " .. open })
-    else
-      -- Distinct open/close pairs (brackets)
-      vim.keymap.set("i", open, function()
-        if rules.can_close(open, close) then
-          return open .. close .. "<Left>"
-        end
-        return open
-      end, { expr = true, desc = "Smart close: " .. open })
+  -- Attach on buffer entry and whenever filetype/buftype settle (FileType
+  -- runs after BufEnter for new files; OptionSet catches buftype changes
+  -- made after creation, e.g. prompt buffers).
+  local group = vim.api.nvim_create_augroup("AutoCloseAttach", { clear = true })
+  vim.api.nvim_create_autocmd({ "BufEnter", "FileType" }, {
+    group = group,
+    callback = function(ev)
+      sync(ev.buf)
+    end,
+  })
+  vim.api.nvim_create_autocmd("OptionSet", {
+    group = group,
+    pattern = "buftype",
+    callback = function()
+      sync(vim.api.nvim_get_current_buf())
+    end,
+  })
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.api.nvim_buf_is_loaded(buf) then
+      sync(buf)
     end
   end
-
-  -- Bind closing delimiters for skip-over behavior
-  for closer, _ in pairs(closers) do
-    -- Skip identical pairs (already handled above)
-    if pairs_map[closer] == closer then
-      goto continue
-    end
-
-    vim.keymap.set("i", closer, function()
-      return handlers.handle_close(closer)
-    end, { expr = true, desc = "Smart skip: " .. closer })
-
-    ::continue::
-  end
-
-  -- Bind tag closing
-  vim.keymap.set("i", ">", function()
-    return handlers.handle_tag_close()
-  end, { expr = true, desc = "Smart tag close" })
-
-  -- ── 3. Register Handler Keymaps ─────────────────────────────────────────────
-  -- Bind smart backspace deletion
-  vim.keymap.set("i", "<BS>", function()
-    return handlers.handle_backspace()
-  end, { expr = true, desc = "Smart backspace delete" })
-
-  -- Bind smart brace carriage return expansion
-  vim.keymap.set("i", "<CR>", function()
-    return handlers.handle_cr()
-  end, { expr = true, desc = "Smart CR brace expansion" })
 
   -- ── 4. Register Surround Keymaps ────────────────────────────────────────────
   local km = config.get("keymaps")
@@ -106,9 +167,11 @@ function M.setup(opts)
   end
 
   -- Normal mode surround treesitter node
-  vim.keymap.set("n", "<leader>an", function()
-    surround.node_surround()
-  end, { desc = "Surround Treesitter node under cursor" })
+  if km.surround_node then
+    vim.keymap.set("n", km.surround_node, function()
+      surround.node_surround()
+    end, { desc = "Surround Treesitter node under cursor" })
+  end
 
   -- Normal mode delete surround
   if km.surround_delete then

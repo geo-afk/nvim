@@ -49,14 +49,27 @@ M.defaults = {
     "string_literal",
     "character_literal",
   },
-  -- Markdown codeblock syntax
-  markdown_fence = "```",
+  -- Per-filetype rules
+  filetype_rules = {
+    -- Characters never paired in these filetypes (they are not string
+    -- quotes there: Rust lifetimes 'a, OCaml type variables, Lisp quote).
+    no_pair = {
+      ["'"] = { "rust", "ocaml", "lisp", "commonlisp", "scheme", "racket", "clojure", "fennel" },
+    },
+    -- Typing a third identical quote opens a block: """|""" / ```|```
+    triple = {
+      ['"'] = { "python", "julia", "kotlin", "scala", "toml", "elixir", "nim" },
+      ["'"] = { "python", "toml" },
+      ["`"] = { "markdown" },
+    },
+  },
   -- Default keymaps
   keymaps = {
     surround_normal = "<leader>aa", -- normal mode surround (asks for target object, then char)
     surround_visual = "<leader>aa", -- visual mode surround (wraps selection)
     surround_delete = "<leader>ad", -- delete surrounding chars
     surround_replace = "<leader>ar", -- replace surrounding chars
+    surround_node = "<leader>an", -- surround the treesitter node under cursor
     toggle = "<leader>ua",          -- toggle autoclose globally
   },
 }

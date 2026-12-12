@@ -70,40 +70,61 @@ local function lsp_diagnostic(diagnostic)
   }
 end
 
+---Diagnostics published by one client for `bufnr`: its push namespace plus
+---one pull namespace per diagnostic provider (as vim.lsp.buf.code_action
+---does).  On 0.12 the namespaces are named "nvim.lsp.<server>.<id>", so
+---matching names is not reliable; ask vim.lsp.diagnostic for them.
+---@param bufnr integer
+---@param client vim.lsp.Client
+---@param opts? { lnum?: integer }
+---@return vim.Diagnostic[]
+function M.client_diagnostics(bufnr, client, opts)
+  opts = opts or {}
+  local out = {}
+  local function add(ns)
+    if ns then
+      vim.list_extend(out, vim.diagnostic.get(bufnr, { namespace = ns, lnum = opts.lnum }))
+    end
+  end
+  add(vim.lsp.diagnostic.get_namespace(client.id))
+  if type(client._provider_foreach) == "function" then
+    pcall(client._provider_foreach, client, "textDocument/diagnostic", function(cap)
+      add(vim.lsp.diagnostic.get_namespace(client.id, true, cap.identifier))
+    end)
+  else
+    add(vim.lsp.diagnostic.get_namespace(client.id, true))
+  end
+  return out
+end
+
+---LSP-format diagnostics (what servers expect in context.diagnostics).
+---@param diagnostics vim.Diagnostic[]
+---@return table[]
+function M.to_lsp(diagnostics)
+  local out = {}
+  for _, d in ipairs(diagnostics) do
+    out[#out + 1] = lsp_diagnostic(d)
+  end
+  return out
+end
+
 ---@param bufnr integer
 ---@param range lsp.Range
----@param client_id integer|nil
+---@param client vim.lsp.Client
 ---@return table[]
-local function diagnostics_for_range(bufnr, range, client_id)
+local function diagnostics_for_range(bufnr, range, client)
   local start_pos = range.start or range["start"]
   local end_pos = range["end"] or start_pos
   local point_range = start_pos.line == end_pos.line and start_pos.character == end_pos.character
 
-  local all_diagnostics = vim.diagnostic.get(bufnr)
   local out = {}
-
-  for _, diagnostic in ipairs(all_diagnostics) do
-    -- Filter by client ID if provided (matching native behavior)
-    local match_client = true
-    if client_id and diagnostic.namespace then
-      local ns = vim.diagnostic.get_namespace(diagnostic.namespace)
-      -- Native Neovim diagnostic namespaces for LSP are typically named 'vim_lsp_<client_id>'
-      -- or stored in user_data.
-      if ns and ns.name then
-        local ns_client_id = ns.name:match("vim_lsp_(%d+)")
-        if ns_client_id and tonumber(ns_client_id) ~= client_id then
-          match_client = false
-        end
-      end
-    end
-
-    if match_client then
-      if point_range or ranges_overlap(range, diagnostic_range(diagnostic)) then
-        out[#out + 1] = lsp_diagnostic(diagnostic)
-      end
+  for _, diagnostic in ipairs(M.client_diagnostics(bufnr, client)) do
+    local drange = diagnostic_range(diagnostic)
+    local on_line = drange.start.line <= start_pos.line and drange["end"].line >= start_pos.line
+    if (point_range and on_line) or (not point_range and ranges_overlap(range, drange)) then
+      out[#out + 1] = lsp_diagnostic(diagnostic)
     end
   end
-
   return out
 end
 
@@ -126,7 +147,8 @@ end
 ---@param range? lsp.Range
 ---@param visual_marks? {[1]: integer[], [2]: integer[]}
 ---@return lsp.CodeActionParams
-local function build_params(client, bufnr, winid, range, visual_marks)
+local function build_params(client, bufnr, winid, range, visual_marks, opts)
+  opts = opts or {}
   ---@type lsp.CodeActionParams
   local params
 
@@ -142,10 +164,12 @@ local function build_params(client, bufnr, winid, range, visual_marks)
   end
   params.position = nil
 
+  local kinds = vim.lsp.protocol.CodeActionTriggerKind
   return vim.tbl_extend("force", params, {
     context = {
-      diagnostics = diagnostics_for_range(bufnr, params.range, client.id),
-      triggerKind = vim.lsp.protocol.CodeActionTriggerKind.Invoked,
+      diagnostics = diagnostics_for_range(bufnr, params.range, client),
+      only = opts.only,
+      triggerKind = opts.trigger_kind == "automatic" and kinds.Automatic or kinds.Invoked,
     },
   })
 end
@@ -154,7 +178,9 @@ end
 
 ---@param action table   resolved LSP CodeAction
 ---@param client vim.lsp.Client|nil
-local function do_apply(action, client)
+---@param bufnr integer|nil source buffer the action was requested for
+local function do_apply(action, client, bufnr)
+  bufnr = (bufnr and vim.api.nvim_buf_is_valid(bufnr)) and bufnr or 0
   if action.edit then
     vim.lsp.util.apply_workspace_edit(action.edit, client and client.offset_encoding or "utf-8")
   end
@@ -163,7 +189,7 @@ local function do_apply(action, client)
     local cmd = type(action.command) == "table" and action.command or action
     if client then
       if client.exec_cmd then
-        client:exec_cmd(cmd, { bufnr = 0 }, function(err)
+        client:exec_cmd(cmd, { bufnr = bufnr }, function(err)
           if err then
             vim.notify(
               "Code action command failed: " .. tostring(err.message or err),
@@ -184,7 +210,7 @@ local function do_apply(action, client)
         end)
       end
     else
-      local c = vim.lsp.get_clients({ bufnr = 0 })[1]
+      local c = vim.lsp.get_clients({ bufnr = bufnr })[1]
       if c then
         if c.exec_cmd then
           c:exec_cmd(cmd)
@@ -220,13 +246,13 @@ function M.apply(item)
           )
           return
         end
-        do_apply(resolved, client)
+        do_apply(resolved, client, item.bufnr)
       end)
       return
     end
   end
 
-  do_apply(action, client)
+  do_apply(action, client, item.bufnr)
 end
 
 ---Resolve a code action for preview without applying it.
@@ -266,41 +292,69 @@ function M.resolve_for_preview(item, callback)
 end
 
 -- ── Request ──────────────────────────────────────────────────────────────────
+--
+-- Shared by the code-action menu and the lightbulb.  Each client gets its own
+-- params (own position encoding, own diagnostics); replies are aggregated and
+-- `callback` runs once, after every client answered or the timeout.
 
----Asynchronously fetch code actions from all attached LSP clients.
+---@class CodeActionRequestOpts
+---@field only? string[]              context.only (e.g. { "quickfix" })
+---@field ignore_clients? string[]    client names to skip
+---@field silent? boolean             no "no clients" notification
+---@field trigger_kind? "invoked"|"automatic"
+
+---Fetch code actions from the attached clients.
 ---@param bufnr        integer
 ---@param winid        integer
 ---@param range?       lsp.Range
 ---@param visual_marks? {[1]: integer[], [2]: integer[]}
 ---@param timeout_ms?  integer   default 1500
----@param callback     fun(items: {action: lsp.CodeAction, client: vim.lsp.Client}[])
-function M.request(bufnr, winid, range, visual_marks, timeout_ms, callback)
+---@param callback     fun(items: {action: lsp.CodeAction, client: vim.lsp.Client, bufnr: integer}[])
+---@param opts?        CodeActionRequestOpts
+---@return fun() cancel  stops waiting and cancels in-flight requests (callback not called)
+function M.request(bufnr, winid, range, visual_marks, timeout_ms, callback, opts)
+  opts = opts or {}
+  local ignored = {}
+  for _, name in ipairs(opts.ignore_clients or {}) do
+    ignored[name] = true
+  end
+
   local clients = vim.tbl_filter(function(client)
-    return client:supports_method("textDocument/codeAction", bufnr)
+    return not ignored[client.name] and client:supports_method("textDocument/codeAction", bufnr)
   end, vim.lsp.get_clients({ bufnr = bufnr }))
 
   if vim.tbl_isempty(clients) then
-    vim.notify("No LSP clients support code actions", vim.log.levels.INFO, { title = "Code Actions" })
+    if not opts.silent then
+      vim.notify("No LSP clients support code actions", vim.log.levels.INFO, { title = "Code Actions" })
+    end
     callback({})
-    return
+    return function() end
   end
 
-  ---@type { action: lsp.CodeAction, client: vim.lsp.Client }[]
+  ---@type { action: lsp.CodeAction, client: vim.lsp.Client, bufnr: integer }[]
   local items = {}
   local errors = {}
   local pending = #clients
   local finished = false
+  local in_flight = {} ---@type { client: vim.lsp.Client, id: integer }[]
   local timer = assert(vim.uv.new_timer())
 
-  local function finish()
+  local function stop()
     if finished then
-      return
+      return false
     end
     finished = true
     timer:stop()
     timer:close()
+    return true
+  end
+
+  local function finish()
+    if not stop() then
+      return
+    end
     vim.schedule(function()
-      if vim.tbl_isempty(items) and #errors > 0 then
+      if vim.tbl_isempty(items) and #errors > 0 and not opts.silent then
         vim.notify(table.concat(errors, "\n"), vim.log.levels.WARN, { title = "Code Actions" })
       end
       callback(items)
@@ -310,26 +364,39 @@ function M.request(bufnr, winid, range, visual_marks, timeout_ms, callback)
   timer:start(timeout_ms or 1500, 0, finish)
 
   for _, client in ipairs(clients) do
-    local params = build_params(client, bufnr, winid, range, visual_marks)
-
-    client:request("textDocument/codeAction", params, function(err, result)
+    local params = build_params(client, bufnr, winid, range, visual_marks, opts)
+    local ok, id = client:request("textDocument/codeAction", params, function(err, result)
       if finished then
         return
       end
       pending = pending - 1
-
       if err then
         errors[#errors + 1] = string.format("[%s] %s", client.name, tostring(err.message or err))
       elseif result then
         for _, action in ipairs(result) do
-          items[#items + 1] = { action = action, client = client }
+          items[#items + 1] = { action = action, client = client, bufnr = bufnr }
         end
       end
-
       if pending == 0 then
         finish()
       end
     end, bufnr)
+    if ok and id then
+      in_flight[#in_flight + 1] = { client = client, id = id }
+    else
+      pending = pending - 1
+    end
+  end
+  if pending == 0 then
+    finish()
+  end
+
+  return function()
+    if stop() then
+      for _, r in ipairs(in_flight) do
+        pcall(r.client.cancel_request, r.client, r.id)
+      end
+    end
   end
 end
 

@@ -178,70 +178,28 @@ function M.node_surround()
   vim.api.nvim_buf_set_text(0, start_row, start_col, end_row, end_col, text)
 end
 
----Find the closest matching pair enclosing the cursor using Treesitter
----@return integer[]|nil start_pos {row, col}
----@return integer[]|nil end_pos {row, col}
----@return string|nil old_char
-local function find_surrounding_pair()
-  local node = ts.get_pair_node()
-  if not node then
-    return nil, nil, nil
-  end
-
-  local start_row, start_col, end_row, end_col = node:range()
-
-  -- Get the actual characters at the boundaries to identify the pair
-  local ok, start_text = pcall(vim.api.nvim_buf_get_text, 0, start_row, start_col, start_row, start_col + 1, {})
-  if not ok or not start_text[1] then
-    return nil, nil, nil
-  end
-
-  return { start_row, start_col }, { end_row, end_col }, start_text[1]
-end
-
----Delete the nearest surrounding pair
+---Delete the nearest surrounding pair (delimiters or tags)
 function M.delete_surround()
-  local start_pos, end_pos = find_surrounding_pair()
-  if not start_pos or not end_pos then
+  local node, open, close = ts.get_pair_node()
+  if not node then
     vim.api.nvim_echo({ { "No surrounding pair found", "WarningMsg" } }, false, {})
     return
   end
-
-  local node = ts.get_pair_node()
-  if not node then
-    return
-  end
-
-  -- For tags (elements), the delimiters are usually the first and last children
-  local first = node:child(0)
-  local last = node:child(node:child_count() - 1)
-
-  -- Ensure we don't delete the same node twice if it's a leaf
-  if first and last and first:id() ~= last:id() then
-    local f_sr, f_sc, f_er, f_ec = first:range()
-    local l_sr, l_sc, l_er, l_ec = last:range()
-
-    -- Delete closing first
-    vim.api.nvim_buf_set_text(0, l_sr, l_sc, l_er, l_ec, {})
-    vim.api.nvim_buf_set_text(0, f_sr, f_sc, f_er, f_ec, {})
-  else
-    -- Fallback to single character deletion from range
-    -- start_pos[1], start_pos[2] is the row, col of the opener
-    -- end_pos[1], end_pos[2] is the row, col AFTER the closer
-    vim.api.nvim_buf_set_text(0, end_pos[1], end_pos[2] - 1, end_pos[1], end_pos[2], {})
-    vim.api.nvim_buf_set_text(0, start_pos[1], start_pos[2], start_pos[1], start_pos[2] + 1, {})
-  end
+  local o_sr, o_sc, o_er, o_ec = open:range()
+  local c_sr, c_sc, c_er, c_ec = close:range()
+  -- Closing first so the opening positions stay valid.
+  vim.api.nvim_buf_set_text(0, c_sr, c_sc, c_er, c_ec, {})
+  vim.api.nvim_buf_set_text(0, o_sr, o_sc, o_er, o_ec, {})
 end
 
 ---Replace the nearest surrounding pair
 function M.replace_surround()
-  local start_pos, end_pos, old_char = find_surrounding_pair()
-  if not start_pos or not end_pos then
+  local node, open, close = ts.get_pair_node()
+  if not node then
     vim.api.nvim_echo({ { "No surrounding pair found", "WarningMsg" } }, false, {})
     return
   end
 
-  -- Prompt user for new delimiter character
   vim.api.nvim_echo({ { "New delimiter character: ", "Question" } }, false, {})
   local char = vim.fn.getcharstr()
   if not char or char == "" or char:byte(1) == 27 then
@@ -253,24 +211,10 @@ function M.replace_surround()
     return
   end
 
-  local node = ts.get_pair_node()
-  if not node then
-    return
-  end
-
-  local first = node:child(0)
-  local last = node:child(node:child_count() - 1)
-
-  if first and last and first:id() ~= last:id() then
-    local f_sr, f_sc, f_er, f_ec = first:range()
-    local l_sr, l_sc, l_er, l_ec = last:range()
-
-    vim.api.nvim_buf_set_text(0, l_sr, l_sc, l_er, l_ec, { close_str })
-    vim.api.nvim_buf_set_text(0, f_sr, f_sc, f_er, f_ec, { open_str })
-  else
-    vim.api.nvim_buf_set_text(0, end_pos[1], end_pos[2] - 1, end_pos[1], end_pos[2], { close_str })
-    vim.api.nvim_buf_set_text(0, start_pos[1], start_pos[2], start_pos[1], start_pos[2] + 1, { open_str })
-  end
+  local o_sr, o_sc, o_er, o_ec = open:range()
+  local c_sr, c_sc, c_er, c_ec = close:range()
+  vim.api.nvim_buf_set_text(0, c_sr, c_sc, c_er, c_ec, { close_str })
+  vim.api.nvim_buf_set_text(0, o_sr, o_sc, o_er, o_ec, { open_str })
 end
 
 return M

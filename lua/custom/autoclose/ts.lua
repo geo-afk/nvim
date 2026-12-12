@@ -22,26 +22,39 @@ function M.get_node(bufnr)
   return nil
 end
 
----Check if a node type or any of its ancestors are in the check list
+-- Code embedded in a string or template (`${ }`, f-string `{ }`, …): the
+-- cursor is in code again, so outer string/comment ancestors do not count.
+local INTERPOLATION = { "interpolation", "substitution", "template_substitution", "embedded" }
+
+local function is_interpolation(ntype)
+  for _, t in ipairs(INTERPOLATION) do
+    if ntype:find(t, 1, true) then
+      return true
+    end
+  end
+  return false
+end
+
+---Check if a node type or any of its ancestors are in the check list.
+---Names match literally (substring, not a Lua pattern); the walk stops at an
+---interpolation node.
 ---@param node TSNode|nil
 ---@param types string[]
 ---@return boolean
 function M.has_ancestor_type(node, types)
-  if not node then
-    return false
-  end
-
   local current = node
   while current do
     local ntype = current:type()
     for _, t in ipairs(types) do
-      if ntype == t or ntype:find(t) then
+      if ntype == t or ntype:find(t, 1, true) then
         return true
       end
     end
+    if is_interpolation(ntype) then
+      return false
+    end
     current = current:parent()
   end
-
   return false
 end
 
@@ -63,44 +76,61 @@ function M.in_string(ignored_quote_nodes, node)
   return M.has_ancestor_type(node, ignored_quote_nodes)
 end
 
----Find the nearest ancestor node that represents a delimited structure
----@param node? TSNode
----@return TSNode|nil
-function M.get_pair_node(node)
-  node = node or M.get_node()
-  if not node then
-    return nil
-  end
+local OPEN_CLOSE = {
+  ["("] = ")",
+  ["["] = "]",
+  ["{"] = "}",
+  ['"'] = '"',
+  ["'"] = "'",
+  ["`"] = "`",
+  ["<"] = ">",
+}
 
+---The delimiter children of `node`, if its first and last children are a
+---matching delimiter pair (or an opening/closing tag pair).
+---@param node TSNode
+---@param bufnr integer
+---@return TSNode|nil first, TSNode|nil last
+local function delimiters(node, bufnr)
+  local n = node:child_count()
+  if n < 2 then
+    return nil, nil
+  end
+  local first, last = node:child(0), node:child(n - 1)
+  if not (first and last) then
+    return nil, nil
+  end
+  local ok1, ft = pcall(vim.treesitter.get_node_text, first, bufnr)
+  local ok2, lt = pcall(vim.treesitter.get_node_text, last, bufnr)
+  if ok1 and ok2 and OPEN_CLOSE[ft] and OPEN_CLOSE[ft] == lt then
+    return first, last
+  end
+  local ftype, ltype = first:type(), last:type()
+  local is_open_tag = ftype:find("start_tag", 1, true) or ftype:find("opening_element", 1, true)
+  local is_close_tag = ltype:find("end_tag", 1, true) or ltype:find("closing_element", 1, true)
+  if is_open_tag and is_close_tag then
+    return first, last
+  end
+  return nil, nil
+end
+
+---Nearest ancestor (or self) delimited by a real pair: (), [], {}, quotes,
+---<> or an element's opening/closing tags.
+---@param node? TSNode
+---@param bufnr? integer
+---@return TSNode|nil node, TSNode|nil open, TSNode|nil close
+function M.get_pair_node(node, bufnr)
+  bufnr = bufnr or vim.api.nvim_get_current_buf()
+  node = node or M.get_node(bufnr)
   local current = node
   while current do
-    local ntype = current:type()
-
-    -- Refinement: If we are on a "content" or "fragment" node, we definitely want the parent.
-    -- These nodes are usually inside the delimiters we want to target.
-    if ntype:find("content") or ntype:find("fragment") or ntype:find("body") then
-      local parent = current:parent()
-      if parent then
-        current = parent
-        ntype = current:type()
-      end
-    end
-
-    -- Common pair-like node types in various grammars
-    if
-      ntype:find("bracket")
-      or ntype:find("brace")
-      or ntype:find("paren")
-      or ntype:find("string")
-      or ntype:find("quote")
-      or ntype:find("element") -- HTML/XML
-      or ntype:find("template")
-    then
-      return current
+    local first, last = delimiters(current, bufnr)
+    if first then
+      return current, first, last
     end
     current = current:parent()
   end
-  return nil
+  return nil, nil, nil
 end
 
 ---Get language parser active under the cursor for mixed language support
