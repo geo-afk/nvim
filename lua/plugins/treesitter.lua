@@ -146,6 +146,18 @@ if not ok_ts then
   return
 end
 
+-- On Windows the tree-sitter CLI defaults to MSVC (cl.exe). When that isn't on
+-- PATH (no VS dev shell), fall back to a GNU-style compiler so `tree-sitter
+-- build` can still compile parsers. An explicit $CC always wins.
+if vim.fn.has("win32") == 1 and (vim.env.CC == nil or vim.env.CC == "") and vim.fn.executable("cl") == 0 then
+  for _, cc in ipairs({ "gcc", "clang" }) do
+    if vim.fn.executable(cc) == 1 then
+      vim.env.CC = cc
+      break
+    end
+  end
+end
+
 ts.setup({
   install_dir = vim.fs.joinpath(vim.fn.stdpath("data"), "site"),
 })
