@@ -94,49 +94,62 @@ end
 
 -- ── Window ────────────────────────────────────────────────────────────────
 
--- Async git branch: shows the root name immediately, then adds the branch
--- once the git process responds — never blocks the UI thread.
-local function git_branch_async(root, callback)
+-- ── Winbar ────────────────────────────────────────────────────────────────
+--
+--   󰉋 nvim   main                         ●3     (normal)
+--   󰉋 nvim   main                  render  3     (filter kept)
+--
+-- render_winbar() is synchronous and cheap (called on every paint); the git
+-- branch is fetched asynchronously by update_winbar() and cached.
+
+local function esc(text)
+  return (tostring(text or ""):gsub("%%", "%%%%"))
+end
+
+function M.render_winbar()
+  if not (S.win and api.nvim_win_is_valid(S.win)) then
+    return
+  end
+  local root = S.root or vim.fn.getcwd()
+  local bar = { "%#ExplorerWinbar# 󰉋 ", esc(vim.fn.fnamemodify(root, ":t")) }
+  if S.git_branch then
+    bar[#bar + 1] = "%#ExplorerWinbarBranch#   " .. esc(S.git_branch)
+  end
+  bar[#bar + 1] = "%<%=%#ExplorerWinbar#"
+  if S.filter and S.filter ~= "" and not S.search_active then
+    local n = require("custom.explorer.search_ui").match_count()
+    bar[#bar + 1] = "%#ExplorerSearchCount# " .. esc(S.filter) .. " " .. n .. " "
+  else
+    local changes = vim.tbl_count(S.git or {})
+    if changes > 0 then
+      bar[#bar + 1] = "%#ExplorerGitModified#●" .. changes .. " "
+    end
+  end
+  pcall(function()
+    vim.wo[S.win].winbar = table.concat(bar)
+  end)
+end
+
+---Re-read the branch for the current root, then redraw the winbar.
+function M.update_winbar()
+  local root = S.root or vim.fn.getcwd()
+  if S.git_branch_root ~= root then
+    S.git_branch = nil
+  end
+  M.render_winbar()
   vim.system(
-    { "git", "-C", root, "branch", "--show-current" },
+    { "git", "--no-optional-locks", "-C", root, "branch", "--show-current" },
     { text = true },
     vim.schedule_wrap(function(out)
-      if out.code ~= 0 or not out.stdout or vim.trim(out.stdout) == "" then
-        callback(nil)
-      else
-        callback(vim.trim(out.stdout))
+      if root ~= S.root then
+        return
       end
+      local branch = out.code == 0 and vim.trim(out.stdout or "") or ""
+      S.git_branch = branch ~= "" and branch or nil
+      S.git_branch_root = root
+      M.render_winbar()
     end)
   )
-end
-
-local function winbar_string(root_name, branch)
-  local function escape_statusline(text)
-    return tostring(text or ""):gsub("%%", "%%%%")
-  end
-  local bar = "%#ExplorerWinbar#  󰉋  " .. escape_statusline(root_name)
-  if branch then
-    bar = bar .. " %#ExplorerWinbarBranch#   " .. escape_statusline(branch)
-  end
-  return bar .. "%#ExplorerWinbar#  "
-end
-
-local function refresh_winbar_async()
-  local root = S.root or vim.fn.getcwd()
-  local root_name = vim.fn.fnamemodify(root, ":t")
-  if S.win and api.nvim_win_is_valid(S.win) then
-    pcall(function()
-      vim.wo[S.win].winbar = winbar_string(root_name, nil)
-    end)
-  end
-  git_branch_async(root, function(branch)
-    if not (S.win and api.nvim_win_is_valid(S.win)) then
-      return
-    end
-    pcall(function()
-      vim.wo[S.win].winbar = winbar_string(root_name, branch)
-    end)
-  end)
 end
 
 function M.apply_window_options(win)
@@ -152,9 +165,7 @@ function M.apply_window_options(win)
   wo.spell = false
   wo.list = false
   wo.cursorline = true
-  -- Reserve the overlay's visual height around the cursor while the tree
-  -- scrolls, preventing selected rows from disappearing underneath it.
-  wo.scrolloff = require("custom.explorer.search_ui").HEADER_LINES
+  wo.scrolloff = 2
   wo.fillchars = "eob: "
   pcall(function()
     wo.statuscolumn = ""
@@ -181,13 +192,8 @@ function M.make_win(buf)
   api.nvim_win_set_buf(win, buf)
   M.apply_window_options(win)
   S.icon_fn = icons.resolve()
-  -- Async winbar: root shows immediately; branch appended once git replies
-  refresh_winbar_async()
+  M.update_winbar()
   return win
-end
-
-function M.update_winbar()
-  refresh_winbar_async()
 end
 
 function M.set_expanded(expanded)
@@ -213,63 +219,112 @@ end
 
 -- ── Keymaps ───────────────────────────────────────────────────────────────
 
-function M.setup_keymaps(buf)
-  local km = cfg.get().keymaps
+-- One table drives the buffer mappings, their descriptions (shown by
+-- which-key) and the help popup.  `key` names a field of config.keymaps.
+---@type {section: string, key: string, desc: string, run: fun()}[]
+function M.keymap_spec()
   local A = require("custom.explorer.actions")
-  local opts = { noremap = true, silent = true, buffer = buf }
+  local function search()
+    return require("custom.explorer.search")
+  end
+  return {
+    { section = "Navigate", key = "open", desc = "Open file / toggle folder", run = A.open_or_toggle },
+    { section = "Navigate", key = "close_dir", desc = "Collapse folder / go to parent", run = A.close_dir },
+    { section = "Navigate", key = "go_up", desc = "Root up one level", run = A.go_up },
+    {
+      section = "Navigate",
+      key = "expand_all",
+      desc = ("Expand folders %d levels"):format(cfg.get().expand_all_depth or 2),
+      run = function()
+        A.expand_all(cfg.get().expand_all_depth or 2)
+      end,
+    },
+    { section = "Navigate", key = "collapse_all", desc = "Collapse all folders", run = A.collapse_all },
+    { section = "Open", key = "vsplit", desc = "Open in vertical split", run = A.vsplit },
+    { section = "Open", key = "split", desc = "Open in horizontal split", run = A.split },
+    { section = "Open", key = "tab", desc = "Open in new tab", run = A.tab_open },
+    { section = "Files", key = "add", desc = "New file (end with / for folder)", run = A.add },
+    { section = "Files", key = "rename", desc = "Rename / move by path", run = A.rename },
+    { section = "Files", key = "copy", desc = "Copy item or marked items", run = A.copy },
+    { section = "Files", key = "move", desc = "Move into a folder (picker)", run = A.move },
+    { section = "Files", key = "delete", desc = "Delete item or marked items", run = A.delete },
+    { section = "Files", key = "mark", desc = "Toggle mark", run = A.toggle_mark },
+    {
+      section = "Filter",
+      key = "search",
+      desc = "Filter files (use / for paths)",
+      run = function()
+        search().activate()
+      end,
+    },
+    {
+      section = "Filter",
+      key = "clear_filter",
+      desc = "Clear a kept filter",
+      run = function()
+        if S.filter and S.filter ~= "" then
+          search().clear()
+        end
+      end,
+    },
+    { section = "Git", key = "git_stage", desc = "Stage item or marked items", run = A.git_stage },
+    { section = "Git", key = "git_restore", desc = "Unstage / discard changes…", run = A.git_restore },
+    {
+      section = "Projects",
+      key = "projects",
+      desc = "Project picker",
+      run = function()
+        require("custom.explorer.projects").open()
+      end,
+    },
+    { section = "Projects", key = "add_project", desc = "Pin current root", run = A.add_project },
+    { section = "View", key = "toggle_hidden", desc = "Toggle hidden files", run = A.toggle_hidden },
+    { section = "View", key = "toggle_width", desc = "Toggle wide sidebar", run = A.toggle_width },
+    {
+      section = "View",
+      key = "fit_width",
+      desc = "Fit width to content",
+      run = function()
+        require("custom.explorer.render").fit_width(true)
+      end,
+    },
+    { section = "View", key = "refresh", desc = "Refresh tree and git", run = A.refresh },
+    { section = "Info", key = "copy_path", desc = "Copy path…", run = A.copy_path },
+    { section = "Info", key = "file_info", desc = "File info", run = A.file_info },
+    { section = "Info", key = "help", desc = "This help", run = A.show_help },
+    {
+      section = "Info",
+      key = "quit",
+      desc = "Close explorer",
+      run = function()
+        if S.close_fn then
+          S.close_fn()
+        end
+      end,
+    },
+  }
+end
 
-  local function map(keys, action)
-    if type(keys) == "string" then
-      keys = { keys }
-    end
-    for _, k in ipairs(keys) do
-      if k and k ~= "" then
-        vim.keymap.set("n", k, action, opts)
-      end
+---Configured keys for a keymap field, as a list.
+function M.keys_for(field)
+  local k = cfg.get().keymaps[field]
+  if type(k) == "string" then
+    return k ~= "" and { k } or {}
+  end
+  return k or {}
+end
+
+function M.setup_keymaps(buf)
+  for _, spec in ipairs(M.keymap_spec()) do
+    for _, key in ipairs(M.keys_for(spec.key)) do
+      vim.keymap.set("n", key, spec.run, {
+        buffer = buf,
+        silent = true,
+        nowait = true,
+        desc = "Explorer: " .. spec.desc,
+      })
     end
   end
-
-  map(km.open, A.open_or_toggle)
-  map(km.close_dir, A.close_dir)
-  map(km.go_up, A.go_up)
-  map(km.vsplit, A.vsplit)
-  map(km.split, A.split)
-  map(km.tab, A.tab_open)
-  map(km.add, A.add)
-  map(km.delete, A.delete)
-  map(km.rename, A.rename)
-  map(km.copy, A.copy)
-  map(km.move, A.move)
-  map(km.toggle_hidden, A.toggle_hidden)
-  map(km.toggle_width, A.toggle_width)
-  map(km.fit_width, function()
-    require("custom.explorer.render").fit_width(true)
-  end)
-  map(km.refresh, A.refresh)
-  map(km.add_project, A.add_project)
-  map(km.copy_path, A.copy_path)
-  map(km.file_info, A.file_info)
-  map(km.mark, A.toggle_mark)
-  map(km.collapse_all, A.collapse_all)
-  map(km.expand_all, function()
-    -- Use expand_all_depth from config (default 2) rather than a hardcoded 1.
-    -- Depth 1 only opens immediate children of root, which is rarely useful.
-    A.expand_all(cfg.get().expand_all_depth or 2)
-  end)
-  map(km.git_stage, A.git_stage)
-  map(km.git_restore, A.git_restore)
-  map(km.help, A.show_help)
-  map(km.search, function()
-    require("custom.explorer.search").activate()
-  end)
-  map(km.projects, function()
-    require("custom.explorer.projects").open()
-  end)
-  map(km.quit, function()
-    if S.close_fn then
-      S.close_fn()
-    end
-  end)
 end
 
 return M

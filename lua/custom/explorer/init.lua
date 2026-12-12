@@ -469,26 +469,6 @@ function M.open(opts)
     S.buf = win.make_buf()
     win.setup_keymaps(S.buf)
   end
-  if S.buf and api.nvim_buf_is_valid(S.buf) and not vim.b[S.buf]._explorer_tree_guard then
-    api.nvim_create_autocmd("CursorMoved", {
-      group = api.nvim_create_augroup("ExplorerCursorGuard_" .. S.buf, { clear = true }),
-      buffer = S.buf,
-      callback = function()
-        if S.search_active then
-          return
-        end
-        if not (S.win and api.nvim_win_is_valid(S.win)) then
-          return
-        end
-        local row = api.nvim_win_get_cursor(S.win)[1]
-        if row <= search_ui.HEADER_LINES and #S.items > 0 then
-          pcall(api.nvim_win_set_cursor, S.win, { search_ui.line_for_item(1), 0 })
-        end
-      end,
-    })
-    vim.b[S.buf]._explorer_tree_guard = true
-  end
-
   S.icon_fn = icons.resolve()
 
   if not (S.win and api.nvim_win_is_valid(S.win)) then
@@ -538,9 +518,8 @@ function M.close(opts)
   end
   S.closing = true
 
-  -- A current floating window may not be closable if removing the sidebar
-  -- would leave it as Neovim's last window. Move focus to a real edit window
-  -- first; layout synchronization is suppressed by S.closing during this hop.
+  -- The prompt float may not be closable while it is the current window and
+  -- the sidebar is about to go; move focus to a real edit window first.
   if S.search_win and api.nvim_win_is_valid(S.search_win) and api.nvim_get_current_win() == S.search_win then
     local target = is_regular_edit_window(S.prev_win) and S.prev_win or nil
     if not target then
@@ -867,9 +846,14 @@ function M.setup(opts)
         search.close()
         search_ui.close()
       elseif closed == S.search_win then
+        -- The prompt was closed some other way (e.g. :q): end the search
+        -- and keep the explorer open.
         S.search_win = nil
-        if not S.closing and S.win and api.nvim_win_is_valid(S.win) then
-          vim.schedule(M.close)
+        if S.search_active then
+          vim.schedule(function()
+            search.close()
+            render.render()
+          end)
         end
       end
       vim.schedule(function()

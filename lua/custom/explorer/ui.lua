@@ -38,6 +38,26 @@ local function editor_size()
   return vim.o.columns, vim.o.lines
 end
 
+---Placement beside the explorer sidebar (falls back to the editor centre).
+---@return table float config fragment
+local function beside_sidebar(width, height)
+  if S.win and api.nvim_win_is_valid(S.win) then
+    local right_side = cfg.get().side == "right"
+    return {
+      relative = "win",
+      win = S.win,
+      row = 0,
+      col = right_side and -(width + 2) or api.nvim_win_get_width(S.win),
+    }
+  end
+  local editor_w, editor_h = editor_size()
+  return {
+    relative = "editor",
+    row = math.max(1, math.floor((editor_h - height) / 2)),
+    col = math.max(0, math.floor((editor_w - width) / 2)),
+  }
+end
+
 function M.ensure_hl()
   require("custom.explorer.highlights").ensure()
 end
@@ -66,9 +86,16 @@ local function prompt_float(opts)
   local default_width = vim.fn.strdisplaywidth(default)
   local footer_width = vim.fn.strdisplaywidth(footer)
   local title_width = vim.fn.strdisplaywidth(title)
-  -- Start with a generous minimum width (60) or derived from content
-  local width =
-    clamp(math.max(60, prompt_width + default_width + 10, footer_width + 6, title_width + 8), 60, editor_w - 8)
+  -- Anchored inputs (opts.anchor = { row = <0-based tree row>, col = <byte
+  -- col> }) open on top of the row being edited, so the eye stays in the
+  -- tree; others are centred in the editor.
+  local anchored = opts.anchor and S.win and api.nvim_win_is_valid(S.win)
+  local min_width = anchored and 36 or 60
+  local width = clamp(
+    math.max(min_width, prompt_width + default_width + 4, footer_width + 4, title_width + 6),
+    min_width,
+    editor_w - 8
+  )
 
   local buf = require("custom.ui.buffer").create_raw(false, true)
   set_buf_option(buf, "buftype", "prompt")
@@ -79,20 +106,37 @@ local function prompt_float(opts)
 
   fn.prompt_setprompt(buf, prompt)
 
-  local win = require("custom.ui.window").open_raw(buf, true, {
-    relative = "editor",
-    style = "minimal",
-    border = "rounded",
-    title = title,
-    title_pos = "center",
-    footer = footer,
-    footer_pos = "center",
-    width = width,
-    height = 1,
-    row = math.max(1, math.floor((editor_h - 3) / 2)),
-    col = math.max(0, math.floor((editor_w - width) / 2)),
-    zindex = 250,
-  })
+  local placement
+  if anchored then
+    placement = {
+      relative = "win",
+      win = S.win,
+      bufpos = { opts.anchor.row, opts.anchor.col or 0 },
+      row = -1, -- top border above the row, input line on the row itself
+      col = -1,
+    }
+  else
+    placement = {
+      relative = "editor",
+      row = math.max(1, math.floor((editor_h - 3) / 2)),
+      col = math.max(0, math.floor((editor_w - width) / 2)),
+    }
+  end
+  local win = require("custom.ui.window").open_raw(
+    buf,
+    true,
+    vim.tbl_extend("force", placement, {
+      style = "minimal",
+      border = "rounded",
+      title = title,
+      title_pos = anchored and "left" or "center",
+      footer = footer,
+      footer_pos = anchored and "right" or "center",
+      width = width,
+      height = 1,
+      zindex = 250,
+    })
+  )
 
   vim.wo[win].winhl = table.concat({
     "Normal:ExplorerPopupNormal",
@@ -132,18 +176,22 @@ local function prompt_float(opts)
       local ew, _ = editor_size()
 
       local text_w = vim.fn.strdisplaywidth(line)
-      local req_w = math.max(60, text_w + 4, footer_width + 6, title_width + 8)
+      local req_w = math.max(min_width, text_w + 4, footer_width + 4, title_width + 6)
       req_w = math.min(req_w, ew - 8)
 
       if req_w > cur_w then
-        local new_col = math.max(0, math.floor((ew - req_w) / 2))
-        local cur_cfg = api.nvim_win_get_config(win)
-        api.nvim_win_set_config(win, {
-          relative = "editor",
-          width = req_w,
-          col = new_col,
-          row = cur_cfg.row,
-        })
+        if anchored then
+          -- Grow to the right; the anchor keeps it on the row.
+          api.nvim_win_set_config(win, { width = req_w })
+        else
+          local cur_cfg = api.nvim_win_get_config(win)
+          api.nvim_win_set_config(win, {
+            relative = "editor",
+            width = req_w,
+            col = math.max(0, math.floor((ew - req_w) / 2)),
+            row = cur_cfg.row,
+          })
+        end
       end
     end,
   })
@@ -169,7 +217,16 @@ local function prompt_float(opts)
     if default ~= "" then
       api.nvim_buf_set_lines(buf, -2, -1, false, { prompt .. default })
     end
-    vim.cmd("startinsert!")
+    -- opts.select_stem: put the cursor before the extension so typing
+    -- replaces the name, not ".lua".
+    local ext = opts.select_stem and not default:find("/$") and default:match("%.[^./]+$")
+    if ext and #default > #ext then
+      local lnum = api.nvim_buf_line_count(buf)
+      pcall(api.nvim_win_set_cursor, win, { lnum, #prompt + #default - #ext })
+      vim.cmd("startinsert")
+    else
+      vim.cmd("startinsert!")
+    end
   end)
 end
 
@@ -215,13 +272,22 @@ function M.rooted_path_input(opts, on_submit)
   local root = opts.root or ""
   local default = rel_to_root(root, opts.default or "")
   local root_label = " root: " .. fn.fnamemodify(root, ":~") .. " "
-  local footer = opts.footer and (opts.footer .. "   " .. root_label) or root_label
+  -- Anchored inputs sit in the tree, where the root is obvious; keep them
+  -- compact.
+  local footer
+  if opts.anchor then
+    footer = opts.footer
+  else
+    footer = opts.footer and (opts.footer .. "   " .. root_label) or root_label
+  end
 
   M.input({
     title = opts.title,
     prompt = opts.prompt or "Path: ",
     default = default,
     footer = footer,
+    anchor = opts.anchor,
+    select_stem = opts.select_stem,
   }, function(text)
     if not text or text == "" then
       on_submit(text)
@@ -257,20 +323,21 @@ local function open_text_popup(opts)
   set_buf_option(buf, "modifiable", false)
   set_buf_option(buf, "filetype", opts.filetype or "explorer_popup")
 
-  local win = require("custom.ui.window").open_raw(buf, true, {
-    relative = "editor",
-    style = "minimal",
-    border = "rounded",
-    title = opts.title,
-    title_pos = "center",
-    footer = opts.footer,
-    footer_pos = "center",
-    width = width,
-    height = height,
-    row = math.max(1, math.floor((editor_h - height) / 2)),
-    col = math.max(0, math.floor((editor_w - width) / 2)),
-    zindex = 240,
-  })
+  local win = require("custom.ui.window").open_raw(
+    buf,
+    true,
+    vim.tbl_extend("force", beside_sidebar(width, height), {
+      style = "minimal",
+      border = "rounded",
+      title = opts.title,
+      title_pos = "center",
+      footer = opts.footer,
+      footer_pos = "center",
+      width = width,
+      height = height,
+      zindex = 240,
+    })
+  )
 
   vim.wo[win].winhl = table.concat({
     "Normal:ExplorerPopupNormal",
@@ -393,99 +460,44 @@ function M.file_info(item)
   })
 end
 
+---Help built from the same table as the mappings (win.keymap_spec), so it
+---always shows the configured keys.
 function M.help()
-  local km = cfg.get().keymaps
-  local function key_label(key)
-    return type(key) == "table" and table.concat(key, " / ") or (key or "—")
+  local win_mod = require("custom.explorer.win")
+  local order, by_section = {}, {}
+  local key_w = 0
+  for _, spec in ipairs(win_mod.keymap_spec()) do
+    local keys = win_mod.keys_for(spec.key)
+    if #keys > 0 then
+      if not by_section[spec.section] then
+        by_section[spec.section] = {}
+        order[#order + 1] = spec.section
+      end
+      local label = table.concat(keys, " ")
+      key_w = math.max(key_w, vim.fn.strdisplaywidth(label))
+      table.insert(by_section[spec.section], { label, spec.desc })
+    end
   end
 
-  local sections = {
-    {
-      "Navigation",
-      {
-        { key_label(km.open), "open file or expand/collapse directory" },
-        { key_label(km.close_dir), "collapse directory or jump to parent" },
-        { key_label(km.go_up), "move explorer root to parent directory" },
-        { key_label(km.toggle_width), "temporarily expand explorer width" },
-        { key_label(km.fit_width), "fit explorer width to visible rows" },
-        { key_label(km.expand_all), ("expand directories %d levels deep"):format(cfg.get().expand_all_depth or 2) },
-        { key_label(km.collapse_all), "collapse every open directory" },
-      },
-    },
-    {
-      "Opening",
-      {
-        { key_label(km.vsplit), "open in a vertical split" },
-        { key_label(km.split), "open in a horizontal split" },
-        { key_label(km.tab), "open in a new tab" },
-      },
-    },
-    {
-      "File Ops",
-      {
-        { key_label(km.add), "create a file or directory" },
-        { key_label(km.delete), "delete current item or marked items" },
-        { key_label(km.rename), "rename or move current item" },
-        { key_label(km.copy), "copy current item or marked items" },
-        { key_label(km.move), "browse folders and paste selected items there" },
-      },
-    },
-    {
-      "Search And Marks",
-      {
-        { key_label(km.search), "focus the inline file filter" },
-        { key_label(km.projects), "open the project picker" },
-        { "<CR> in search", "keep the current filter" },
-        { "<Esc> in search", "clear the current filter" },
-        { key_label(km.mark), "toggle a file mark" },
-      },
-    },
-    {
-      "Git And Misc",
-      {
-        { key_label(km.git_stage), "stage current item or marks" },
-        { key_label(km.git_restore), "restore current item or marks" },
-        { key_label(km.copy_path), "copy a path variant to clipboard" },
-        { key_label(km.file_info), "show metadata for the current item" },
-        { key_label(km.toggle_hidden), "toggle dotfiles" },
-        { key_label(km.refresh), "refresh tree and git state" },
-        { key_label(km.help), "open this help window" },
-        { key_label(km.quit), "close the explorer" },
-      },
-    },
-  }
-
-  local lines = {}
-  local highlights = {}
-  for _, section in ipairs(sections) do
-    local section_row = #lines
-    lines[#lines + 1] = " " .. section[1]
-    highlights[#highlights + 1] = {
-      row = section_row,
-      col_start = 0,
-      col_end = -1,
-      group = "ExplorerPopupTitle",
-      hl_eol = true,
-    }
-    for _, row in ipairs(section[2]) do
-      local text = (" %-14s %s"):format(row[1], row[2])
-      local line_row = #lines
-      lines[#lines + 1] = text
-      highlights[#highlights + 1] = {
-        row = line_row,
-        col_start = 1,
-        col_end = 15,
-        group = "ExplorerPopupValue",
-      }
+  local lines, highlights = {}, {}
+  for i, section in ipairs(order) do
+    if i > 1 then
+      lines[#lines + 1] = ""
     end
-    lines[#lines + 1] = ""
+    highlights[#highlights + 1] = { row = #lines, col_start = 0, col_end = -1, group = "ExplorerPopupTitle" }
+    lines[#lines + 1] = " " .. section
+    for _, row in ipairs(by_section[section]) do
+      local pad = (" "):rep(key_w - vim.fn.strdisplaywidth(row[1]))
+      local text = "   " .. row[1] .. pad .. "  " .. row[2]
+      highlights[#highlights + 1] = { row = #lines, col_start = 3, col_end = 3 + #row[1], group = "ExplorerPopupValue" }
+      lines[#lines + 1] = text
+    end
   end
 
   open_text_popup({
-    title = " 󰍉 Explorer Help ",
+    title = " Explorer keys ",
     footer = " q close ",
     filetype = "explorer_help",
-    width = 74,
     lines = lines,
     highlights = highlights,
     close_keys = { "q", "?", "<Esc>", "<CR>" },

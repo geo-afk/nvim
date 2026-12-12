@@ -11,7 +11,7 @@ local S = {
   root = nil,
   prev_win = nil,
 
-  -- true while the user is typing in the search bar (line 2, insert mode in S.win)
+  -- true while the user is typing in the filter prompt
   search_active = false,
   -- Set true by <Esc> so InsertLeave knows to clear the filter
   _search_clear_on_leave = false,
@@ -20,7 +20,7 @@ local S = {
   -- 1-based buffer line to move to after search exits (set by <CR>)
   _post_search_row = nil,
 
-  -- S.items[i] lives at buffer line i+1 (1-based), row i (0-based)
+  -- S.items[i] lives at buffer line i (1-based), row i-1 (0-based)
   items = {},
   open_dirs = {},
 
@@ -37,13 +37,9 @@ local S = {
   marks = {},
   recent_roots = {},
 
-  ns = api.nvim_create_namespace("explorer_tree"),
-  git_ns = api.nvim_create_namespace("explorer_git"),
-  mark_ns = api.nvim_create_namespace("explorer_marks"),
-  hdr_ns = api.nvim_create_namespace("explorer_header"),
+  -- Search result cursor (search.lua).  Tree text is highlighted by the
+  -- decoration provider in render.lua; the gutter has its own namespace.
   match_ns = api.nvim_create_namespace("explorer_match"),
-  -- diagnostics.lua uses its own local namespace ("explorer_diag"); no field
-  -- needed here because it is always applied via the module's own NS constant.
 
   icon_fn = nil,
   build_tok = 0,

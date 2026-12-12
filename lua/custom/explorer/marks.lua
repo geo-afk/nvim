@@ -3,13 +3,10 @@
 -- in the left 2-column slot. Files and directories can both be marked.
 
 local S = require("custom.explorer.state")
-local search_ui = require("custom.explorer.search_ui")
 local api = vim.api
 
 local M = {}
 
-local MARK_SIGN = " ●"
-local MARK_HL = "ExplorerMark"
 
 function M.toggle(item)
   if not item then
@@ -61,20 +58,7 @@ function M.selection(fallback)
 end
 
 function M.apply()
-  local buf = S.buf
-  if not (buf and api.nvim_buf_is_valid(buf)) then
-    return
-  end
-  api.nvim_buf_clear_namespace(buf, S.mark_ns, 0, -1)
-  for i, item in ipairs(S.items) do
-    if S.marks[item.path] then
-      pcall(require("custom.ui.render").set_extmark, buf, S.mark_ns, search_ui.row_for_item(i), 0, {
-        virt_text = { { MARK_SIGN, MARK_HL } },
-        virt_text_pos = "right_align",
-        priority = 30,
-      })
-    end
-  end
+  require("custom.explorer.gutter").paint()
 end
 
 function M.count()

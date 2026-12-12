@@ -1,16 +1,17 @@
 -- custom/explorer/layout.lua
 --
--- Owns the screen geometry and lifecycle of every explorer region. The tree is
--- a normal sidebar split; the fixed header is a borderless overlay occupying
--- the tree's reserved header rows. Both regions share one authoritative width.
+-- Owns the filter prompt window: a 1-row float pinned to the bottom of the
+-- explorer sidebar, open only while a search is being typed.  The tree is a
+-- plain split with no overlay, so nothing needs reserving or re-aligning
+-- while it scrolls.
 
 local S = require("custom.explorer.state")
 
 local api = vim.api
 local M = {}
-local creating_header = false
+local creating = false
 
-M.HEADER_HEIGHT = 3
+M.PROMPT_HEIGHT = 1
 
 local function valid_win(win)
   return win and api.nvim_win_is_valid(win)
@@ -20,125 +21,113 @@ local function valid_buf(buf)
   return buf and api.nvim_buf_is_valid(buf)
 end
 
+---Float geometry: last row of the sidebar, full sidebar width.
 function M.geometry()
   if not valid_win(S.win) then
     return nil
   end
-  local pos = api.nvim_win_get_position(S.win)
+  local height = api.nvim_win_get_height(S.win)
   return {
-    relative = "editor",
-    row = pos[1],
-    col = pos[2],
+    relative = "win",
+    win = S.win,
+    row = math.max(height - M.PROMPT_HEIGHT, 0),
+    col = 0,
     width = math.max(api.nvim_win_get_width(S.win), 1),
-    height = M.HEADER_HEIGHT,
+    height = M.PROMPT_HEIGHT,
     style = "minimal",
     border = "none",
-    focusable = S.search_active,
+    focusable = true,
     zindex = 60,
   }
 end
 
-local function make_header_buf()
+---The prompt buffer exists for the explorer's lifetime (keymaps and
+---autocmds are attached once); the window only while searching.
+function M.ensure_buf()
+  if valid_buf(S.search_buf) then
+    return S.search_buf
+  end
   local buf = api.nvim_create_buf(false, true)
-  api.nvim_set_option_value("buftype", "nofile", { buf = buf })
-  api.nvim_set_option_value("bufhidden", "hide", { buf = buf })
-  api.nvim_set_option_value("buflisted", false, { buf = buf })
-  api.nvim_set_option_value("swapfile", false, { buf = buf })
-  api.nvim_set_option_value("filetype", "explorer_search", { buf = buf })
+  vim.bo[buf].buftype = "nofile"
+  vim.bo[buf].bufhidden = "hide"
+  vim.bo[buf].buflisted = false
+  vim.bo[buf].swapfile = false
+  vim.bo[buf].filetype = "explorer_search"
+  S.search_buf = buf
   return buf
 end
 
-local function apply_header_options(win)
-  if not valid_win(win) then
-    return
-  end
+local function apply_options(win)
   local wo = vim.wo[win]
   wo.number = false
   wo.relativenumber = false
   wo.signcolumn = "no"
   wo.foldcolumn = "0"
   wo.statuscolumn = ""
-  wo.statusline = ""
-  wo.winbar = ""
   wo.wrap = false
   wo.spell = false
   wo.list = false
   wo.cursorline = false
-  wo.fillchars = "eob: "
-  wo.winhighlight = table.concat({
-    "Normal:ExplorerNormal",
-    "NormalNC:ExplorerNormal",
-    "EndOfBuffer:ExplorerNormal",
-  }, ",")
+  wo.sidescrolloff = 0
+  wo.winhighlight = "Normal:ExplorerSearchBgActive,NormalNC:ExplorerSearchBgActive,EndOfBuffer:ExplorerSearchBgActive"
   wo.winfixbuf = true
 end
 
-function M.ensure()
-  if S.closing or creating_header then
-    return nil, S.search_buf
+---Open (or re-position) the prompt window.
+---@return integer? win, integer buf
+function M.open()
+  local buf = M.ensure_buf()
+  if S.closing or creating then
+    return nil, buf
   end
-  if not valid_buf(S.search_buf) then
-    S.search_buf = make_header_buf()
-  end
-
   local geometry = M.geometry()
   if not geometry then
-    return nil, S.search_buf
+    return nil, buf
   end
-
   if valid_win(S.search_win) then
     api.nvim_win_set_config(S.search_win, geometry)
   else
-    -- nvim_open_win() can synchronously fire WinEnter. Guard against the
-    -- WinEnter layout synchronizer re-entering ensure() before the returned
-    -- window id has been assigned, otherwise a second orphan float is created.
-    creating_header = true
-    local ok, win = pcall(api.nvim_open_win, S.search_buf, false, geometry)
-    creating_header = false
+    -- nvim_open_win can fire WinEnter synchronously; the layout sync on
+    -- WinEnter must not open a second float before the id is stored.
+    creating = true
+    local ok, win = pcall(api.nvim_open_win, buf, false, geometry)
+    creating = false
     if not ok then
-      return nil, S.search_buf
+      return nil, buf
     end
     S.search_win = win
   end
-  apply_header_options(S.search_win)
-  return S.search_win, S.search_buf
+  apply_options(S.search_win)
+  return S.search_win, buf
 end
 
+---Keep an open prompt pinned to the sidebar after resizes.
 function M.sync()
-  if S.closing then
-    return nil, S.search_buf
-  end
-  if not valid_win(S.search_win) then
-    return M.ensure()
+  if S.closing or not valid_win(S.search_win) then
+    return
   end
   local geometry = M.geometry()
   if geometry then
     api.nvim_win_set_config(S.search_win, geometry)
-    apply_header_options(S.search_win)
   end
-  return S.search_win, S.search_buf
 end
 
+---Close the prompt window.  opts.wipe also deletes the prompt buffer.
 function M.close(opts)
   opts = opts or {}
-  local header_win = S.search_win
+  local win = S.search_win
   S.search_win = nil
-
-  if valid_win(header_win) then
-    local closed = pcall(api.nvim_win_close, header_win, true)
-    if not closed and valid_win(header_win) then
-      -- Closing the current float can be rejected while a mapping/autocmd is
-      -- still executing. Keep the concrete id and retry outside that context;
-      -- never leave a live, non-focusable window behind after dropping state.
+  if valid_win(win) then
+    if not pcall(api.nvim_win_close, win, true) then
+      -- Closing the current window can be refused inside a mapping;
+      -- retry outside that context.
       vim.schedule(function()
-        if valid_win(header_win) then
-          pcall(api.nvim_win_close, header_win, true)
+        if valid_win(win) then
+          pcall(api.nvim_win_close, win, true)
         end
-        pcall(vim.cmd, "redraw!")
       end)
     end
   end
-
   if opts.wipe and valid_buf(S.search_buf) then
     local buf = S.search_buf
     S.search_buf = nil

@@ -10,6 +10,11 @@ local M = {}
 --  │  ╰─ bar.lua            │  └─ bar.lua            bar.lua
 --
 M.TREE_STYLES = {
+  -- Indent guides, 2 columns per level (default):
+  --   󰝰 lua
+  --   │ 󰝰 custom
+  --   │ │  render.lua
+  guides = { last = "", branch = "", vert = "│ ", blank = "│ " },
   rounded = { last = "╰─ ", branch = "├─ ", vert = "│  ", blank = "   " },
   sharp = { last = "└─ ", branch = "├─ ", vert = "│  ", blank = "   " },
   minimal = { last = "  ", branch = "  ", vert = "  ", blank = "   " },
@@ -32,8 +37,8 @@ M.defaults = {
 
   icons = { style = "auto" },
 
-  -- 'rounded' | 'sharp' | 'minimal' | 'dots' | leave nil for custom `tree`
-  tree_style = "sharp",
+  -- 'guides' | 'rounded' | 'sharp' | 'minimal' | 'dots' | nil for custom `tree`
+  tree_style = "guides",
 
   -- Override individual connector keys (nil = derive from tree_style)
   tree = nil,
@@ -120,6 +125,8 @@ M.defaults = {
     git_stage = "gs",
     git_restore = "gr",
     search = "/",
+    -- Clears a filter kept with <CR> (no-op otherwise).
+    clear_filter = "<Esc>",
     quit = "q",
     help = "?",
     projects = "gp",

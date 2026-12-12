@@ -29,15 +29,9 @@
 
 local S = require("custom.explorer.state")
 local cfg = require("custom.explorer.config")
-local search_ui = require("custom.explorer.search_ui")
 local api = vim.api
 
 local M = {}
-
--- ── Sign-column geometry ──────────────────────────────────────────────────
-
--- Must match the `sign_ph` width in render.lua ("  " = 2 display cols).
-local SIGN_WIDTH = 2
 
 -- ── Status priority (conflict > deleted > modified > added > …) ───────────
 
@@ -56,35 +50,14 @@ local SIGN_HL = {
 }
 M.SIGN_HL = SIGN_HL
 
--- ── Width-safe sign string ────────────────────────────────────────────────
---
--- Returns a string that is exactly SIGN_WIDTH display columns wide.
--- Computed once per unique glyph and memoised.
+-- ── Status glyphs ─────────────────────────────────────────────────────────
 
-local _sign_cache = {}
-
-local function make_sign(raw)
-  local cached = _sign_cache[raw]
-  if cached then
-    return cached
-  end
-  local w = vim.fn.strdisplaywidth(raw)
-  local out = w >= SIGN_WIDTH and raw or (raw .. (" "):rep(SIGN_WIDTH - w))
-  _sign_cache[raw] = out
-  return out
-end
-
-function M.clear_sign_cache()
-  _sign_cache = {}
-end
-
-function M.sign_str(ch)
+---Glyph for a status character, from config (Nerd Font icons or text signs).
+function M.glyph(ch)
   local c = cfg.get()
-  local use_nf = c.use_git_icons ~= false
-  local icons = use_nf and (c.git_icons or {}) or {}
+  local icons = c.use_git_icons ~= false and (c.git_icons or {}) or {}
   local signs = c.git_signs or {}
-
-  local glyph_map = {
+  local map = {
     M = icons.modified or signs.modified or "~",
     A = icons.added or signs.added or "+",
     D = icons.deleted or signs.deleted or "x",
@@ -93,8 +66,12 @@ function M.sign_str(ch)
     U = icons.conflict or signs.conflict or "!",
     I = icons.ignored or signs.ignored or "-",
   }
-  return make_sign(glyph_map[ch] or " ")
+  return map[ch] or ch
 end
+
+-- Kept for callers that reset caches on ColorScheme; glyphs are no longer
+-- padded or cached.
+function M.clear_sign_cache() end
 
 -- ── Git-repo cache ────────────────────────────────────────────────────────
 --
@@ -140,10 +117,6 @@ end
 -- Debounced: multiple calls within 100 ms collapse into one invocation set.
 
 local _fetch_timer = nil
-
--- Namespace for stat extmarks (separate from git_ns / sign slot)
-local STAT_NS = api.nvim_create_namespace("explorer_git_stat")
-M.STAT_NS = STAT_NS
 
 -- `-z` output: fields are NUL-terminated and paths are never quoted or
 -- escaped, so names with spaces or non-ASCII characters parse correctly.
@@ -311,68 +284,11 @@ function M.fetch()
   end, 100)
 end
 
--- ── apply: paint sign extmarks and diff stats for current S.items ─────────
---
--- Sign slot: O(1) per item via S.git / S.git_dirs table lookups.
--- Diff stats: right-aligned "+N -M" virtual text for files with numstat data.
---   • Only file rows get stats (directories show the status icon only).
---   • Files with zero added AND zero removed (e.g. chmod-only) are skipped.
---   • Priority 18 — below git sign (20) but above base tree (10), so the
---     stat doesn't compete with the sign glyph visually.
+-- ── apply ─────────────────────────────────────────────────────────────────
+-- Status and diff stats are drawn in the right-hand gutter (gutter.lua).
 
 function M.apply()
-  local buf = S.buf
-  if not (buf and api.nvim_buf_is_valid(buf)) then
-    return
-  end
-
-  api.nvim_buf_clear_namespace(buf, S.git_ns, 0, -1)
-  api.nvim_buf_clear_namespace(buf, STAT_NS, 0, -1)
-
-  local git_dirs = S.git_dirs or {}
-  local stats = S.git_stats or {}
-  local set_em = require("custom.ui.render").set_extmark
-
-  for i, item in ipairs(S.items) do
-    local ch = S.git[item.path]
-    if not ch and item.is_dir then
-      ch = git_dirs[item.path]
-    end
-
-    local row = search_ui.row_for_item(i)
-
-    -- ── Sign glyph ────────────────────────────────────────────────────────
-    if ch then
-      pcall(set_em, buf, S.git_ns, row, 0, {
-        end_col = SIGN_WIDTH,
-        virt_text = { { M.sign_str(ch), SIGN_HL[ch] or "Comment" } },
-        virt_text_pos = "overlay",
-        priority = 20,
-      })
-    end
-
-    -- ── Diff stat (files only, not directories, not deleted/untracked) ─────
-    if not item.is_dir and ch and ch ~= "D" and ch ~= "I" then
-      local st = stats[item.path]
-      if st and (st.added > 0 or st.removed > 0) then
-        local chunks = {}
-        if st.added > 0 then
-          chunks[#chunks + 1] = { "+" .. st.added, "ExplorerGitStatAdd" }
-        end
-        if st.added > 0 and st.removed > 0 then
-          chunks[#chunks + 1] = { " ", "Comment" }
-        end
-        if st.removed > 0 then
-          chunks[#chunks + 1] = { "-" .. st.removed, "ExplorerGitStatDel" }
-        end
-        pcall(set_em, buf, STAT_NS, row, 0, {
-          virt_text = chunks,
-          virt_text_pos = "right_align",
-          priority = 18,
-        })
-      end
-    end
-  end
+  require("custom.explorer.gutter").paint()
 end
 
 return M

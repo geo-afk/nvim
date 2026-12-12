@@ -1,297 +1,158 @@
 -- custom/explorer/search_ui.lua
 --
--- The tree keeps three spacer rows for stable item coordinates. A floating
--- overlay displays those rows so the search bar does not scroll with the tree.
+-- Row helpers for the tree buffer, and painting of the filter prompt.
 --
--- VS Code-style search field:
---   row 0    ╭──────────────────────────╮
---   row 1    │    <query>        n/m  │
---   row 2    ╰──────────────────────────╯
+-- The tree buffer holds only items: S.items[i] is buffer line i (row i-1).
+-- There is no reserved header; the root, branch and any kept filter are
+-- shown in the winbar (win.lua).  While a search is being typed, a 1-row
+-- prompt sits at the bottom of the sidebar (layout.lua):
+--
+--      sear▏                      3 / 58
 
 local S = require("custom.explorer.state")
 local cfg = require("custom.explorer.config")
 local layout = require("custom.explorer.layout")
 
 local api = vim.api
-local fn = vim.fn
 
 local M = {}
 
--- ── Visual constants ──────────────────────────────────────────────────────
+local SEARCH_ICON = " "
+local PROMPT_NS = api.nvim_create_namespace("explorer_prompt")
 
-local SEARCH_ICON = ""
-local SEARCH_ICON_BYTES = #SEARCH_ICON
+-- ── Row helpers (kept as functions so callers stay layout-agnostic) ──────
 
-local PROMPT_GAP = "  " -- Two spaces after icon
+M.HEADER_LINES = 0
+M.ITEM_ROW_OFFSET = 0
 
--- The left border is real buffer text so the caret boundary remains stable.
--- The right border is virtual text, keeping it out of the editable query.
-local INPUT_PREFIX = "│  " .. SEARCH_ICON .. PROMPT_GAP
-local INPUT_PREFIX_BYTES = #INPUT_PREFIX
-
-local ICON_BYTE_OFFSET = #"│  "
-
--- ── Public constants ──────────────────────────────────────────────────────
-
-M.INPUT_PREFIX = INPUT_PREFIX
-M.INPUT_PREFIX_BYTES = INPUT_PREFIX_BYTES
-
-M.HEADER_LINES = layout.HEADER_HEIGHT
-M.INPUT_ROW = 1
-M.INPUT_LNUM = 2
-M.ITEM_ROW_OFFSET = 3
-
-local BOTTOM_ROW = 2
-
--- ── Index helpers ─────────────────────────────────────────────────────────
+-- The prompt buffer holds the query alone on its single line.
+M.INPUT_ROW = 0
+M.INPUT_LNUM = 1
+M.INPUT_PREFIX = ""
+M.INPUT_PREFIX_BYTES = 0
 
 function M.line_for_item(index)
-  return M.HEADER_LINES + index
+  return index
 end
+
 function M.row_for_item(index)
-  return M.ITEM_ROW_OFFSET + index - 1
+  return index - 1
 end
 
 function M.item_index_from_line(line)
-  local idx = line - M.HEADER_LINES
-  return idx >= 1 and idx or nil
+  return line >= 1 and line or nil
 end
 
 function M.spacer_lines()
-  local t = {}
-  for _ = 1, M.HEADER_LINES do
-    t[#t + 1] = ""
-  end
-  return t
+  return {}
 end
 
--- ── Scroll / cursor lock ──────────────────────────────────────────────────
-
+---Keep the cursor on an item row (not on the empty-state / hidden footer).
 function M.lock_tree_view()
   if not (S.win and api.nvim_win_is_valid(S.win)) then
     return
   end
-
-  local item_count = #S.items
-  if item_count == 0 then
+  local n = #S.items
+  if n == 0 then
     return
   end
   local line = api.nvim_win_get_cursor(S.win)[1]
-  local min_line = M.HEADER_LINES + 1
-  local max_line = M.HEADER_LINES + item_count
-  if line < min_line then
-    pcall(api.nvim_win_set_cursor, S.win, { min_line, 0 })
-  elseif line > max_line then
-    pcall(api.nvim_win_set_cursor, S.win, { max_line, 0 })
+  if line > n then
+    pcall(api.nvim_win_set_cursor, S.win, { n, 0 })
   end
 end
 
--- ── Width helper ──────────────────────────────────────────────────────────
-
-local function win_width()
-  if S.win and api.nvim_win_is_valid(S.win) then
-    return math.max(api.nvim_win_get_width(S.win), 10)
-  end
-  return 10
-end
-
--- ── Header builders ───────────────────────────────────────────────────────
-
-local function build_border(width, left, right)
-  if width <= 1 then
-    return fn.strcharpart(left .. right, 0, width)
-  end
-  return left .. ("─"):rep(width - 2) .. right
-end
-
--- ── Text helpers ──────────────────────────────────────────────────────────
+-- ── Prompt text ───────────────────────────────────────────────────────────
 
 function M.line_text(filter)
-  return INPUT_PREFIX .. (filter or "")
+  return filter or ""
+end
+
+function M.header_lines(filter)
+  return { M.line_text(filter) }
+end
+
+function M.strip_prefix(raw)
+  return raw
 end
 
 function M.placeholder_text()
   return cfg.get().search_placeholder or "Filter files"
 end
 
-function M.header_lines(filter)
-  local w = win_width()
-  return {
-    build_border(w, "╭", "╮"),
-    M.line_text(filter),
-    build_border(w, "╰", "╯"),
-  }
-end
+-- ── Prompt window ─────────────────────────────────────────────────────────
 
-function M.strip_prefix(raw)
-  if raw:sub(1, INPUT_PREFIX_BYTES) == INPUT_PREFIX then
-    return raw:sub(INPUT_PREFIX_BYTES + 1)
-  end
-  return raw
+function M.ensure_buf()
+  return layout.ensure_buf()
 end
-
--- ── Fixed overlay lifecycle ───────────────────────────────────────────────
 
 function M.ensure_window()
-  return layout.ensure()
+  return layout.open()
 end
 
 function M.close()
   layout.close()
 end
 
--- ── Border highlight resolver ─────────────────────────────────────────────
-
-local function resolve_border_hl(is_active, has_filter)
-  if is_active then
-    return "ExplorerSearchBorderActive"
-  end
-  if has_filter then
-    return "ExplorerSearchBorderFilter"
-  end
-  return "ExplorerSearchBorder"
-end
-
--- ── Right-side count chunks ───────────────────────────────────────────────
-
-local function right_chunks(is_active, has_filter, total, cursor)
-  local show_count = cfg.get().search_count and has_filter
-  local border_hl = resolve_border_hl(is_active, has_filter)
-
-  if not show_count then
-    return {
-      { "│", border_hl },
-    }
-  end
-
-  local label, count_hl
-  if is_active then
-    count_hl = "ExplorerSearchCountActive"
-    if total == 0 then
-      label = " 0 results "
-    else
-      local cur = cursor or 0
-      label = cur > 0 and (" " .. cur .. "/" .. total .. " ") or (" " .. total .. " ")
+---Number of matching files (folders are only shown as their parents).
+function M.match_count()
+  local n = 0
+  for _, item in ipairs(S.items) do
+    if not item.is_dir then
+      n = n + 1
     end
-  else
-    count_hl = "ExplorerSearchCount"
-    label = total == 0 and " 0 " or (" " .. total .. " ")
   end
-
-  return {
-    { label, count_hl },
-    { "│", border_hl },
-  }
+  return n
 end
 
--- ── Paint helpers ─────────────────────────────────────────────────────────
-
-local function paint_top_border(buf, border_hl)
-  pcall(require("custom.ui.render").set_extmark, buf, S.hdr_ns, 0, 0, {
-    end_col = -1,
-    hl_group = border_hl,
-    priority = 20,
-  })
+local function count_label(total)
+  if total == 0 then
+    return " no matches "
+  end
+  return (" %d %s "):format(total, total == 1 and "file" or "files")
 end
 
-local function paint_input_row(buf, lines, is_active, has_filter, chunks)
-  local bg_hl = is_active and "ExplorerSearchBgActive" or "ExplorerSearchBg"
-  local icon_hl = is_active and "ExplorerSearchIconActive" or "ExplorerSearchIcon"
-  local border_hl = resolve_border_hl(is_active, has_filter)
-
-  local input_line = lines[M.INPUT_LNUM] or ""
-  local input_line_bytes = #input_line
-
-  -- 1. Filled interior, leaving the border glyph under border highlighting.
-  pcall(require("custom.ui.render").set_extmark, buf, S.hdr_ns, M.INPUT_ROW, #"│", {
-    end_col = -1,
-    hl_group = bg_hl,
-    hl_eol = true,
-    priority = 5,
-  })
-  pcall(require("custom.ui.render").set_extmark, buf, S.hdr_ns, M.INPUT_ROW, 0, {
-    end_col = #"│",
-    hl_group = border_hl,
-    priority = 20,
-  })
-  -- 2. Search icon
-  pcall(require("custom.ui.render").set_extmark, buf, S.hdr_ns, M.INPUT_ROW, ICON_BYTE_OFFSET, {
-    end_col = ICON_BYTE_OFFSET + SEARCH_ICON_BYTES,
-    hl_group = icon_hl,
-    priority = 20,
-  })
-
-  local text_byte_start = INPUT_PREFIX_BYTES
-
-  if not has_filter then
-    pcall(require("custom.ui.render").set_extmark, buf, S.hdr_ns, M.INPUT_ROW, 0, {
-      virt_text = { { M.placeholder_text(), "ExplorerSearchPlaceholder" } },
-      virt_text_win_col = fn.strdisplaywidth(INPUT_PREFIX),
-      priority = 25,
-    })
-  end
-
-  -- 3. Active filter text highlight
-  if has_filter and not is_active and input_line_bytes > INPUT_PREFIX_BYTES then
-    pcall(require("custom.ui.render").set_extmark, buf, S.hdr_ns, M.INPUT_ROW, text_byte_start, {
-      end_row = M.INPUT_ROW,
-      end_col = input_line_bytes,
-      hl_group = "ExplorerSearchActiveText",
-      priority = 60,
-    })
-  end
-
-  -- 4. Right-aligned result count
-  if #chunks > 0 then
-    pcall(require("custom.ui.render").set_extmark, buf, S.hdr_ns, M.INPUT_ROW, 0, {
-      virt_text = chunks,
-      virt_text_pos = "right_align",
-      priority = 100,
-    })
-  end
-end
-
-local function paint_bottom_border(buf, border_hl)
-  pcall(require("custom.ui.render").set_extmark, buf, S.hdr_ns, BOTTOM_ROW, 0, {
-    end_col = -1,
-    hl_group = border_hl,
-    priority = 20,
-  })
-end
-
--- ── Main paint entry point ────────────────────────────────────────────────
-
+---Paint the prompt (when open) and the winbar.  Safe to call any time.
 function M.paint()
-  M.ensure_window()
+  require("custom.explorer.win").render_winbar()
+
+  if not S.search_active then
+    if S.search_win and api.nvim_win_is_valid(S.search_win) then
+      layout.close()
+    end
+    return
+  end
+
+  layout.sync()
   local buf = S.search_buf
   if not (buf and api.nvim_buf_is_valid(buf)) then
     return
   end
+  api.nvim_buf_clear_namespace(buf, PROMPT_NS, 0, -1)
 
-  local lines = M.header_lines(S.filter)
+  local set = require("custom.ui.render").set_extmark
+  -- Icon as inline virtual text: the query is the whole buffer line, so
+  -- there is no prefix to protect from <BS> or cursor movement.
+  pcall(set, buf, PROMPT_NS, 0, 0, {
+    virt_text = { { SEARCH_ICON, "ExplorerSearchIconActive" } },
+    virt_text_pos = "inline",
+    right_gravity = false,
+    priority = 20,
+  })
 
-  local was_modifiable = vim.bo[buf].modifiable
-  if not was_modifiable then
-    api.nvim_set_option_value("modifiable", true, { buf = buf })
-  end
-  api.nvim_buf_set_lines(buf, 0, M.HEADER_LINES, false, lines)
-  if not was_modifiable and not S.search_active then
-    api.nvim_set_option_value("modifiable", false, { buf = buf })
-  end
-
-  api.nvim_buf_clear_namespace(buf, S.hdr_ns, 0, -1)
-
-  local is_active = S.search_active
   local has_filter = S.filter ~= nil and S.filter ~= ""
-  local border_hl = resolve_border_hl(is_active, has_filter)
-  local chunks = right_chunks(is_active, has_filter, #S.items, S._search_cursor)
-
-  paint_top_border(buf, border_hl)
-  paint_input_row(buf, lines, is_active, has_filter, chunks)
-  paint_bottom_border(buf, border_hl)
-
-  if not is_active then
-    M.lock_tree_view()
+  if not has_filter then
+    pcall(set, buf, PROMPT_NS, 0, 0, {
+      virt_text = { { M.placeholder_text(), "ExplorerSearchPlaceholder" } },
+      virt_text_pos = "eol",
+      priority = 25,
+    })
+  elseif cfg.get().search_count then
+    pcall(set, buf, PROMPT_NS, 0, 0, {
+      virt_text = { { count_label(M.match_count()), "ExplorerSearchCountActive" } },
+      virt_text_pos = "right_align",
+      priority = 30,
+    })
   end
 end
 

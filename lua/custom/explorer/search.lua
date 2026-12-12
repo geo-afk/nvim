@@ -101,8 +101,10 @@ local function paint_match_layer()
   if not (buf and api.nvim_buf_is_valid(buf)) then
     return
   end
-  api.nvim_buf_clear_namespace(buf, S.match_ns, search_ui.HEADER_LINES, -1)
+  api.nvim_buf_clear_namespace(buf, S.match_ns, 0, -1)
 
+  -- Matched characters are drawn by render.lua's decoration provider (for
+  -- active and kept filters alike); only the result cursor lives here.
   local idx = S._search_cursor
   if idx and idx >= 1 and idx <= #S.items then
     pcall(require("custom.ui.render").set_extmark, buf, S.match_ns, search_ui.row_for_item(idx), 0, {
@@ -111,22 +113,6 @@ local function paint_match_layer()
       hl_eol = true,
       priority = 35,
     })
-  end
-
-  if S.filter and S.filter ~= "" then
-    for i, item in ipairs(S.items) do
-      local positions = item._match_positions
-      if positions and item._col_name then
-        for _, byte_pos in ipairs(positions) do
-          local buf_col = item._col_name + byte_pos - 1
-          pcall(require("custom.ui.render").set_extmark, buf, S.match_ns, search_ui.row_for_item(i), buf_col, {
-            end_col = buf_col + 1,
-            hl_group = "ExplorerSearchMatch",
-            priority = 40,
-          })
-        end
-      end
-    end
   end
 end
 
@@ -291,8 +277,7 @@ function M.activate()
   -- Make the buffer writable and write the current header state
   set_buf_modifiable(input_buf(), true)
   local filter_text = S.filter or ""
-  local header = search_ui.header_lines(filter_text)
-  api.nvim_buf_set_lines(input_buf(), 0, search_ui.HEADER_LINES, false, header)
+  api.nvim_buf_set_lines(input_buf(), 0, -1, false, search_ui.header_lines(filter_text))
 
   -- Paint immediately so the active state shows before the user types
   render.paint_header()
@@ -306,7 +291,6 @@ function M.activate()
 
   -- Move cursor to input row, column at end of filter text, enter insert
   local col = #ICON_PREFIX + #filter_text
-  search_ui.ensure_window()
   pcall(api.nvim_set_current_win, input_win())
   pcall(api.nvim_win_set_cursor, input_win(), { search_ui.INPUT_LNUM, col })
   vim.cmd("startinsert!")
@@ -321,11 +305,11 @@ local function deactivate(clear_filter, target_row)
   S.search_active = false
   S._search_cursor = nil
 
-  if input_buf() and api.nvim_buf_is_valid(input_buf()) then
-    api.nvim_buf_clear_namespace(input_buf(), S.match_ns, 0, -1)
+  if S.buf and api.nvim_buf_is_valid(S.buf) then
+    api.nvim_buf_clear_namespace(S.buf, S.match_ns, 0, -1)
   end
 
-  -- Read the query text the user typed from the overlay input row.
+  -- Read the query text the user typed in the prompt.
   local raw = (input_buf() and api.nvim_buf_is_valid(input_buf()))
       and (api.nvim_buf_get_lines(input_buf(), search_ui.INPUT_ROW, search_ui.INPUT_ROW + 1, false)[1] or "")
     or ""
@@ -342,6 +326,8 @@ local function deactivate(clear_filter, target_row)
 
   restore_completion(input_buf())
   set_buf_modifiable(input_buf(), false)
+  -- The prompt only exists while typing; a kept filter shows in the winbar.
+  search_ui.close()
 
   require("custom.explorer.win").apply_window_options(S.win)
 
@@ -388,8 +374,7 @@ end
 -- ── setup: attach autocmds and keymaps to S.buf ───────────────────────────
 
 function M.setup(buf)
-  search_ui.ensure_window()
-  buf = input_buf()
+  buf = search_ui.ensure_buf()
   local bopts = { buffer = buf, silent = true, noremap = true }
   local group = api.nvim_create_augroup("ExplorerSearch_" .. buf, { clear = true })
   local quit = require("custom.explorer.config").get().keymaps.quit
@@ -568,21 +553,28 @@ function M.close()
     S._search_cursor = nil
     if input_buf() and api.nvim_buf_is_valid(input_buf()) then
       pcall(api.nvim_set_option_value, "modifiable", false, { buf = input_buf() })
-      api.nvim_buf_clear_namespace(input_buf(), S.match_ns, 0, -1)
     end
+  end
+  if S.buf and api.nvim_buf_is_valid(S.buf) then
+    api.nvim_buf_clear_namespace(S.buf, S.match_ns, 0, -1)
   end
   search_ui.close()
 end
 
+---Drop the filter (active or kept) and show the full tree again.
 function M.clear()
+  local was_typing = S.search_active and api.nvim_get_current_win() == input_win()
+  M.close()
   S.filter = nil
-  S.search_active = false
-  S._search_cursor = nil
-  if input_buf() and api.nvim_buf_is_valid(input_buf()) then
-    pcall(api.nvim_set_option_value, "modifiable", false, { buf = input_buf() })
-    api.nvim_buf_clear_namespace(input_buf(), S.match_ns, 0, -1)
+  for _, item in ipairs(S.items) do
+    item._match_score = nil
+    item._match_positions = nil
+  end
+  if was_typing then
+    vim.cmd("stopinsert")
   end
   render.render()
+  search_ui.paint()
 end
 
 return M

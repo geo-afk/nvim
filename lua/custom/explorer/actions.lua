@@ -302,6 +302,18 @@ function A.current_item()
   return S.items[idx]
 end
 
+---Float anchor on the row of `item` (inputs open on the row being edited).
+local function anchor_for(item)
+  if not item then
+    return nil
+  end
+  for i, it in ipairs(S.items) do
+    if it == item then
+      return { row = search_ui.row_for_item(i), col = it._col_name or 0 }
+    end
+  end
+end
+
 function A.jump_to(path)
   for i, it in ipairs(S.items) do
     if it.path == path then
@@ -523,11 +535,12 @@ function A.add()
     default = default .. "/"
   end
   ui.rooted_path_input({
-    title = " New Entry ",
-    prompt = "Create: ",
+    title = " New ",
+    prompt = "",
     root = S.root,
     default = default,
-    footer = " finish with / for a directory ",
+    footer = " end with / for a folder ",
+    anchor = anchor_for(item),
   }, function(name)
     if not name or name == "" then
       return
@@ -639,10 +652,12 @@ function A.rename()
     return
   end
   ui.rooted_path_input({
-    title = " Rename / Move ",
-    prompt = "Rename to: ",
+    title = " Rename ",
+    prompt = "",
     root = S.root,
     default = item.path,
+    anchor = anchor_for(item),
+    select_stem = not item.is_dir,
   }, function(dest)
     if not dest or dest == "" or dest == item.path then
       return
@@ -720,10 +735,12 @@ function A.copy()
   end
   if #paths == 1 then
     ui.rooted_path_input({
-      title = " Copy Entry ",
-      prompt = "Copy to: ",
+      title = " Copy to ",
+      prompt = "",
       root = S.root,
       default = paths[1],
+      anchor = anchor_for(item),
+      select_stem = item and not item.is_dir,
     }, function(dest)
       if not dest or dest == "" or dest == paths[1] then
         return
@@ -739,10 +756,11 @@ function A.copy()
     end)
   else
     ui.rooted_path_input({
-      title = " Copy Marked Entries ",
-      prompt = "Copy " .. #paths .. " items to: ",
+      title = " Copy " .. #paths .. " items to ",
+      prompt = "",
       root = S.root,
       default = "",
+      anchor = anchor_for(item),
     }, function(dest)
       if not dest or dest == "" then
         return

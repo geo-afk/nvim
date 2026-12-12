@@ -112,43 +112,24 @@ local function run()
   assert_ok(vim.api.nvim_get_current_win() ~= S.win, "automatic synchronization must not steal editor focus")
   vim.api.nvim_set_current_win(S.win)
 
-  assert_ok(S.search_win and vim.api.nvim_win_is_valid(S.search_win), "search overlay should be visible")
-  local header_config = vim.api.nvim_win_get_config(S.search_win)
-  assert_eq(header_config.relative, "editor", "fixed header should be managed inside the explorer rectangle")
-  assert_eq(
-    header_config.width,
-    vim.api.nvim_win_get_width(S.win),
-    "search and tree regions should have one authoritative width"
-  )
-  assert_eq(header_config.height, search_ui.HEADER_LINES, "header geometry should use the reserved tree rows")
-  local header_lines = search_ui.header_lines("query")
-  assert_ok(
-    header_lines[1]:match("^╭.*╮$") and header_lines[3]:match("^╰.*╯$"),
-    "VS Code-style search field should have rounded top and bottom borders"
-  )
-  assert_ok(header_lines[2]:find("│    query", 1, true), "search input should use a bordered icon-led prompt")
-  assert_ok(
-    vim.wo[S.win].winhighlight:find("Normal:ExplorerNormal", 1, true)
-      and vim.wo[S.search_win].winhighlight:find("Normal:ExplorerNormal", 1, true),
-    "header and tree backgrounds should resolve through the same highlight"
-  )
-  assert_eq(header_config.style, "minimal", "fixed header should suppress statusline and auxiliary window UI")
-  assert_eq(vim.wo[S.search_win].signcolumn, "no", "fixed header should not expose a sign column")
-  local header_marks = vim.api.nvim_buf_get_extmarks(S.search_buf, S.hdr_ns, 0, -1, { details = true })
-  local has_placeholder = false
-  local has_shortcut_hint = false
-  local has_idle_count = false
-  for _, mark in ipairs(header_marks) do
-    for _, chunk in ipairs(mark[4].virt_text or {}) do
-      has_placeholder = has_placeholder or chunk[1] == search_ui.placeholder_text()
-      has_shortcut_hint = has_shortcut_hint or chunk[1]:find("/", 1, true) ~= nil
-      has_idle_count = has_idle_count or chunk[1]:find("%d+/%d+") ~= nil
+  -- ── Sidebar: no overlay, items from line 1, status in the winbar ───────
+  assert_eq(S.search_win, nil, "no prompt window should exist until a search starts")
+  assert_ok(vim.wo[S.win].winbar:find(vim.fn.fnamemodify(root, ":t"), 1, true), "winbar should show the root name")
+  local first_line = vim.api.nvim_buf_get_lines(S.buf, 0, 1, false)[1]
+  assert_ok(first_line:find(S.items[1].name, 1, true), "the first buffer line should be the first item")
+  assert_eq(search_ui.line_for_item(1), 1, "items should start at buffer line 1")
+
+  S.open_dirs[folder_one] = true
+  require("custom.explorer.render").render()
+  wait_for("nested rows should render with an indent guide", function()
+    for i, item in ipairs(S.items) do
+      if item.name == "nested.txt" then
+        local line = vim.api.nvim_buf_get_lines(S.buf, i - 1, i, false)[1] or ""
+        return line:find("│ ", 1, true) ~= nil
+      end
     end
-  end
-  assert_ok(has_placeholder, "empty search input should render a real placeholder")
-  assert_eq(search_ui.placeholder_text(), "Search files", "search field should use the selected placeholder")
-  assert_eq(has_shortcut_hint, false, "search icon should be the only idle shortcut hint")
-  assert_eq(has_idle_count, false, "result count should stay hidden until filtering")
+    return false
+  end)
 
   -- Reproduce an explorer action prompt closing after Insert mode. The global
   -- InsertLeave handler must not apply editor line-number settings to the
@@ -173,73 +154,77 @@ local function run()
   assert_eq(vim.wo[S.win].relativenumber, false, "action prompt close must not enable relative explorer numbers")
   assert_eq(vim.wo[S.win].statuscolumn, "", "action prompt close must keep the explorer gutter empty")
 
-  local overlay_pos = vim.api.nvim_win_get_position(S.search_win)
-  vim.api.nvim_win_call(S.win, function()
-    vim.cmd("normal! G")
-  end)
-  local overlay_pos_after = vim.api.nvim_win_get_position(S.search_win)
-  assert_eq(overlay_pos_after[1], overlay_pos[1], "search overlay row should remain fixed while the tree scrolls")
-  assert_eq(overlay_pos_after[2], overlay_pos[2], "search overlay column should remain fixed while the tree scrolls")
-
   assert_eq(explorer_win.measure_lines({ "ascii", "界.lua" }), 24, "minimum width should be respected")
   assert_eq(
     explorer_win.measure_lines({ string.rep("x", 100) }),
     math.min(72, vim.o.columns - 20),
     "configured and screen maximum widths should be respected"
   )
-  explorer_win.fit_to_content({ string.rep("x", 48) }, { shrink = true })
-  assert_eq(
-    vim.api.nvim_win_get_config(S.search_win).width,
-    vim.api.nvim_win_get_width(S.win),
-    "fit-to-content should resize the complete explorer surface"
-  )
 
+  -- ── Filter prompt: bottom of the sidebar, only while searching ─────────
   search.activate()
-  assert_eq(vim.api.nvim_get_current_win(), S.search_win, "search input should focus the fixed overlay")
+  assert_eq(vim.api.nvim_get_current_win(), S.search_win, "search should focus the prompt")
+  local prompt_config = vim.api.nvim_win_get_config(S.search_win)
+  assert_eq(prompt_config.relative, "win", "prompt should be anchored to the sidebar")
+  assert_eq(prompt_config.win, S.win, "prompt should be anchored to the sidebar window")
+  assert_eq(prompt_config.width, vim.api.nvim_win_get_width(S.win), "prompt should span the sidebar")
+  assert_eq(prompt_config.row, vim.api.nvim_win_get_height(S.win) - 1, "prompt should sit on the last row")
+  local has_placeholder = false
+  for _, ns in pairs(vim.api.nvim_get_namespaces()) do
+    for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(S.search_buf, ns, 0, -1, { details = true })) do
+      for _, chunk in ipairs(mark[4].virt_text or {}) do
+        has_placeholder = has_placeholder or chunk[1] == search_ui.placeholder_text()
+      end
+    end
+  end
+  assert_ok(has_placeholder, "empty prompt should show the placeholder")
+
   local width_before_long_query = vim.api.nvim_win_get_width(S.win)
-  local long_query = string.rep("界", 80)
-  vim.api.nvim_buf_set_lines(
-    S.search_buf,
-    search_ui.INPUT_ROW,
-    search_ui.INPUT_ROW + 1,
-    false,
-    { search_ui.line_text(long_query) }
-  )
+  vim.api.nvim_buf_set_lines(S.search_buf, 0, -1, false, { string.rep("界", 80) })
   search_ui.paint()
-  assert_eq(
-    vim.api.nvim_win_get_width(S.win),
-    width_before_long_query,
-    "long search input must not expand the explorer"
-  )
-  vim.api.nvim_buf_set_lines(
-    S.search_buf,
-    search_ui.INPUT_ROW,
-    search_ui.INPUT_ROW + 1,
-    false,
-    { search_ui.line_text("") }
-  )
+  assert_eq(vim.api.nvim_win_get_width(S.win), width_before_long_query, "long query must not expand the explorer")
+  vim.api.nvim_buf_set_lines(S.search_buf, 0, -1, false, { "" })
 
   wait_for("search should render its result list while active", function()
     local lines = vim.api.nvim_buf_get_lines(S.buf, 0, -1, false)
-    return S.search_active
-      and #lines > search_ui.HEADER_LINES
-      and lines[search_ui.HEADER_LINES + 1] ~= nil
-      and lines[search_ui.HEADER_LINES + 1] ~= ""
+    return S.search_active and lines[1] ~= nil and lines[1] ~= ""
   end)
 
   search.clear()
   vim.api.nvim_set_current_win(S.win)
-
-  wait_for("search should exit cleanly before move flow starts", function()
-    return not S.search_active and vim.api.nvim_get_current_win() == S.win
+  wait_for("clearing should end the search and close the prompt", function()
+    return not S.search_active
+      and not (S.search_win and vim.api.nvim_win_is_valid(S.search_win))
+      and vim.api.nvim_get_current_win() == S.win
   end)
   vim.cmd("doautocmd ColorScheme")
   assert_ok(
-    vim.wo[S.win].winhighlight:find("Normal:ExplorerNormal", 1, true)
-      and vim.wo[S.search_win].winhighlight:find("Normal:ExplorerNormal", 1, true),
-    "colorscheme refresh should preserve the shared explorer surface"
+    vim.wo[S.win].winhighlight:find("Normal:ExplorerNormal", 1, true),
+    "colorscheme refresh should preserve the explorer surface"
   )
 
+  -- ── Inline input on the row; help from the keymap table ────────────────
+  vim.api.nvim_win_set_cursor(S.win, { search_ui.line_for_item(1), 0 })
+  actions.rename()
+  wait_for("rename input should open anchored to the row", function()
+    local cfg = vim.api.nvim_win_get_config(vim.api.nvim_get_current_win())
+    return cfg.relative == "win" and cfg.win == S.win and cfg.bufpos and cfg.bufpos[1] == 0
+  end)
+  vim.cmd("stopinsert")
+  vim.api.nvim_win_close(0, true)
+  vim.api.nvim_set_current_win(S.win)
+
+  actions.show_help()
+  wait_for("help should open beside the sidebar", function()
+    local cfg = vim.api.nvim_win_get_config(vim.api.nvim_get_current_win())
+    return cfg.relative == "win" and cfg.win == S.win
+  end)
+  local help_text = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+  assert_ok(help_text:find("New file", 1, true) and help_text:find("Clear a kept filter", 1, true), "help should list the mappings")
+  vim.api.nvim_win_close(0, true)
+  vim.api.nvim_set_current_win(S.win)
+
+  -- ── Move picker round trip ─────────────────────────────────────────────
   vim.api.nvim_win_set_cursor(S.win, { search_ui.line_for_item(1), 0 })
   actions.move()
 
@@ -265,11 +250,12 @@ local function run()
     return vim.api.nvim_win_get_cursor(S.win)[1] == search_ui.line_for_item(2)
   end)
 
+  -- ── Empty folder ───────────────────────────────────────────────────────
   local empty_root = path("empty")
   vim.fn.mkdir(empty_root, "p")
   explorer.open({ root = empty_root })
   wait_for("empty directories should render a purposeful state", function()
-    local line = vim.api.nvim_buf_get_lines(S.buf, search_ui.HEADER_LINES, search_ui.HEADER_LINES + 1, false)[1]
+    local line = vim.api.nvim_buf_get_lines(S.buf, 0, 1, false)[1]
     return #S.items == 0 and line and line:find("Empty folder", 1, true) ~= nil
   end)
   assert_eq(vim.wo[S.win].cursorline, false, "empty state should not look like a selectable file row")
@@ -278,14 +264,16 @@ local function run()
     return #S.items >= 4
   end)
 
+  -- ── Close while the prompt is focused; reopen ──────────────────────────
+  search.activate()
   local persistent_search_buf = S.search_buf
   vim.cmd("stopinsert")
   vim.api.nvim_set_current_win(S.search_win)
   explorer.close()
-  wait_for("closing from the header should close the complete explorer", function()
+  wait_for("closing from the prompt should close the complete explorer", function()
     return not S.win and not S.search_win
   end)
-  wait_for("closing should not orphan a visible search window", function()
+  wait_for("closing should not orphan a visible prompt window", function()
     for _, winid in ipairs(vim.api.nvim_list_wins()) do
       if vim.api.nvim_win_is_valid(winid) and vim.api.nvim_win_get_buf(winid) == persistent_search_buf then
         return false
@@ -295,27 +283,19 @@ local function run()
   end)
   assert_ok(
     persistent_search_buf and vim.api.nvim_buf_is_valid(persistent_search_buf),
-    "normal close should retain one reusable search buffer"
+    "normal close should retain one reusable prompt buffer"
   )
 
   explorer.open({ root = root })
-  wait_for("explorer should reopen all managed regions", function()
-    return S.win
-      and vim.api.nvim_win_is_valid(S.win)
-      and S.search_win
-      and vim.api.nvim_win_is_valid(S.search_win)
+  wait_for("explorer should reopen", function()
+    return S.win and vim.api.nvim_win_is_valid(S.win)
   end)
-  assert_eq(S.search_buf, persistent_search_buf, "reopen should reuse rather than leak search buffers")
+  assert_eq(S.search_win, nil, "reopen should not show the prompt")
+  assert_eq(S.search_buf, persistent_search_buf, "reopen should reuse rather than leak prompt buffers")
   explorer.close()
   wait_for("closing from the tree API should close all explorer regions", function()
     return not S.win and not S.search_win
   end)
-  for _, winid in ipairs(vim.api.nvim_list_wins()) do
-    assert_ok(
-      not vim.api.nvim_win_is_valid(winid) or vim.api.nvim_win_get_buf(winid) ~= persistent_search_buf,
-      "tree close should not leave a hidden or non-focusable header window"
-    )
-  end
 end
 
 local success, err = xpcall(run, debug.traceback)

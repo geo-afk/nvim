@@ -34,15 +34,10 @@
 --     you want badges to dominate.
 
 local S = require("custom.explorer.state")
-local search_ui = require("custom.explorer.search_ui")
 local tree = require("custom.explorer.tree")
 local api = vim.api
 
 local M = {}
-
--- ── Namespace ─────────────────────────────────────────────────────────────
-
-local NS = api.nvim_create_namespace("explorer_diag")
 
 -- ── Severity config ───────────────────────────────────────────────────────
 --
@@ -117,40 +112,27 @@ end
 
 -- ── apply ─────────────────────────────────────────────────────────────────
 --
--- Paints right-aligned severity badge virtual text on directory rows.
--- Called from render._paint() and render._paint_items_only().
+-- Recomputes the severity maps into S and repaints the right-hand gutter
+-- (gutter.lua), which shows folder badges only.
+
+function M.icon(sev)
+  return SEVERITY_ICON[sev] or "●"
+end
+
+function M.hl(sev)
+  return SEVERITY_HL[sev] or "DiagnosticInfo"
+end
+
+function M.compute()
+  S.diag_file, S.diag_dir = build_severity_maps()
+end
 
 function M.apply()
-  local buf = S.buf
-  if not (buf and api.nvim_buf_is_valid(buf)) then
+  if not (S.buf and api.nvim_buf_is_valid(S.buf)) then
     return
   end
-
-  api.nvim_buf_clear_namespace(buf, NS, 0, -1)
-
-  if not S.items or #S.items == 0 then
-    return
-  end
-
-  local file_sev, dir_sev = build_severity_maps()
-
-  for i, item in ipairs(S.items) do
-    local sev
-    if item.is_dir then
-      sev = dir_sev[item.path]
-    else
-      -- Uncomment the line below to add per-file icons too:
-      -- sev = file_sev[item.path]
-    end
-
-    if sev then
-      pcall(require("custom.ui.render").set_extmark, buf, NS, search_ui.row_for_item(i), 0, {
-        virt_text = { { SEVERITY_ICON[sev], SEVERITY_HL[sev] } },
-        virt_text_pos = "right_align",
-        priority = 15,
-      })
-    end
-  end
+  M.compute()
+  require("custom.explorer.gutter").paint()
 end
 
 -- ── schedule_apply ────────────────────────────────────────────────────────
