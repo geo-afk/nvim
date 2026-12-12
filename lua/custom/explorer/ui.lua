@@ -460,6 +460,61 @@ function M.file_info(item)
   })
 end
 
+---Review a list of pending changes.  Keys: y apply, n discard, q/<Esc>
+---back.  `on_choice("apply" | "discard" | "back")`.
+---@param opts {title?: string, rows: {kind: string, text: string, hl: string}[]}
+function M.review(opts, on_choice)
+  local lines, highlights = {}, {}
+  local kind_w = 0
+  for _, r in ipairs(opts.rows) do
+    kind_w = math.max(kind_w, #r.kind)
+  end
+  for i, r in ipairs(opts.rows) do
+    lines[i] = " " .. r.kind .. (" "):rep(kind_w - #r.kind) .. "  " .. r.text
+    highlights[#highlights + 1] = { row = i - 1, col_start = 1, col_end = 1 + #r.kind, group = r.hl }
+  end
+  local chosen = false
+  local function choose(choice)
+    return function()
+      if chosen then
+        return
+      end
+      chosen = true
+      vim.api.nvim_win_close(0, true)
+      vim.schedule(function()
+        on_choice(choice)
+      end)
+    end
+  end
+  local buf = open_text_popup({
+    title = opts.title or " Apply changes ",
+    footer = " y apply · n discard edits · q back ",
+    filetype = "explorer_review",
+    lines = lines,
+    highlights = highlights,
+    border_hl = "ExplorerPopupDangerBorder",
+    title_hl = "ExplorerPopupDangerTitle",
+    close_keys = {},
+  })
+  local o = { buffer = buf, nowait = true, silent = true }
+  vim.keymap.set("n", "y", choose("apply"), o)
+  vim.keymap.set("n", "n", choose("discard"), o)
+  vim.keymap.set("n", "q", choose("back"), o)
+  vim.keymap.set("n", "<Esc>", choose("back"), o)
+  vim.api.nvim_create_autocmd("BufWipeout", {
+    buffer = buf,
+    once = true,
+    callback = function()
+      if not chosen then
+        chosen = true
+        vim.schedule(function()
+          on_choice("back")
+        end)
+      end
+    end,
+  })
+end
+
 ---Help built from the same table as the mappings (win.keymap_spec), so it
 ---always shows the configured keys.
 function M.help()

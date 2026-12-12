@@ -374,7 +374,7 @@ function M.reveal(path)
   end
   path = tree.norm(fn.fnamemodify(path, ":p"))
 
-  if S.search_active then
+  if S.search_active or S.edit_mode then
     return
   end
 
@@ -535,6 +535,7 @@ function M.close(opts)
     end
   end
 
+  require("custom.explorer.edit").cancel() -- discard unapplied edits
   search.close()
   require("custom.explorer.preview").close()
   watch_stop()

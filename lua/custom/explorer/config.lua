@@ -30,6 +30,8 @@ M.defaults = {
   max_width = 72,
   side = "left",
   show_hidden = false,
+  -- Initial sort: "name" | "type" | "modified" | "size" (cycle with S).
+  sort = "name",
   show_git = true,
   follow_file = true,
   auto_close = false,
@@ -87,6 +89,7 @@ M.defaults = {
   search_hint = true,
   empty_folder_label = "Empty folder",
   empty_search_label = "No matching files",
+  empty_changes_label = "No changes",
 
   -- ── Project switcher ──────────────────────────────────────────────────
   projects = {
@@ -111,6 +114,7 @@ M.defaults = {
     copy = "c",
     move = "m",
     toggle_hidden = ".",
+    cycle_sort = "S",
     toggle_width = "zw",
     -- Not under <leader>e: a buffer-local <leader>e… map makes the global
     -- <leader>e toggle wait 'timeoutlen' while the explorer is focused.
@@ -121,10 +125,13 @@ M.defaults = {
     file_info = "i",
     preview = "p",
     mark = "M",
+    undo = "u",
+    edit_mode = "ge",
     collapse_all = "W",
     expand_all = "E",
     git_stage = "gs",
     git_restore = "gr",
+    changes_view = "gc",
     search = "/",
     -- Clears a filter kept with <CR> (no-op otherwise).
     clear_filter = "<Esc>",

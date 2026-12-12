@@ -3,7 +3,7 @@
 -- Row helpers for the tree buffer, and painting of the filter prompt.
 --
 -- The tree buffer holds only items: S.items[i] is buffer line i (row i-1).
--- There is no reserved header; the root, branch and any kept filter are
+-- There is no reserved header; the root and any kept filter are
 -- shown in the winbar (win.lua).  While a search is being typed, a 1-row
 -- prompt sits at the bottom of the sidebar (layout.lua):
 --

@@ -11,6 +11,7 @@ local store = require("custom.explorer.project_store")
 local ui = require("custom.explorer.ui")
 local search_ui = require("custom.explorer.search_ui")
 local fileops = require("custom.explorer.fileops")
+local undo = require("custom.explorer.undo")
 
 local api = vim.api
 local fn = vim.fn
@@ -256,6 +257,82 @@ local function rename_path(src, dest)
   return true
 end
 
+---Run `step(item, cb)` for each item in order; `done(errors)` at the end.
+local function run_sequence(items, step, done)
+  local errors = {}
+  local i = 0
+  local function next_item()
+    i = i + 1
+    if i > #items then
+      done(errors)
+      return
+    end
+    step(items[i], function(ok, err)
+      if not ok then
+        errors[#errors + 1] = tostring(err)
+      end
+      next_item()
+    end)
+  end
+  next_item()
+end
+
+---Undo entry that sends `paths` (created or copied items) to the trash.
+local function push_trash_undo(label, paths)
+  undo.push({
+    label = label .. " (undo moves it to the trash)",
+    revert = function(done)
+      fileops.close_buffers(paths)
+      run_sequence(paths, function(p, cb)
+        delete_path_async(p, cb)
+      end, function(errors)
+        done(#errors == 0, table.concat(errors, "\n"))
+      end)
+    end,
+  })
+end
+
+---Undo entry that renames `moved` ({old, new} pairs) back, newest first.
+local function push_rename_undo(label, moved)
+  undo.push({
+    label = label,
+    revert = function(done)
+      local errors = {}
+      for i = #moved, 1, -1 do
+        local m = moved[i]
+        if vim.uv.fs_stat(m.old) then
+          errors[#errors + 1] = "already exists: " .. m.old
+        else
+          local ok, err = rename_path(m.new, m.old)
+          if not ok then
+            errors[#errors + 1] = err
+          end
+        end
+      end
+      done(#errors == 0, table.concat(errors, "\n"))
+    end,
+  })
+end
+
+A._ops = {
+  copy = function(...)
+    return copy_path_async(...)
+  end,
+  delete = function(...)
+    return delete_path_async(...)
+  end,
+  rename = function(...)
+    return rename_path(...)
+  end,
+  run_sequence = run_sequence,
+  push_trash_undo = function(...)
+    return push_trash_undo(...)
+  end,
+  push_rename_undo = function(...)
+    return push_rename_undo(...)
+  end,
+}
+
 local function move_paths(paths, dest_dir)
   paths = selected_paths(paths)
   dest_dir = tree.norm(dest_dir or "")
@@ -287,6 +364,13 @@ local function move_paths(paths, dest_dir)
     moved[#moved + 1] = { old = src, new = dest }
   end
 
+  if #moved > 0 then
+    push_rename_undo(
+      #moved == 1 and ("move " .. rel_to_root(moved[1].old) .. " → " .. rel_to_root(moved[1].new))
+        or ("move " .. #moved .. " items"),
+      moved
+    )
+  end
   return true, moved
 end
 
@@ -552,6 +636,11 @@ function A.add()
     if name == "" then
       return
     end
+    -- Never touch an existing entry: io.open(…, "w") would empty a file.
+    if path_exists(name) then
+      vim.notify("[explorer] already exists: " .. name, vim.log.levels.ERROR)
+      return
+    end
     if is_dir then
       if fn.mkdir(name, "p") == 0 then
         vim.notify("[explorer] failed to create directory: " .. name, vim.log.levels.ERROR)
@@ -566,6 +655,7 @@ function A.add()
       end
       f:close()
     end
+    push_trash_undo("create " .. rel_to_root(name), { name })
     A.refresh()
     vim.schedule(function()
       require("custom.explorer").reveal(name)
@@ -677,6 +767,9 @@ function A.rename()
       return
     end
     marks.replace(item.path, dest)
+    push_rename_undo("rename " .. rel_to_root(item.path) .. " → " .. rel_to_root(dest), {
+      { old = item.path, new = dest },
+    })
     A.refresh()
     vim.schedule(function()
       require("custom.explorer").reveal(dest)
@@ -750,6 +843,7 @@ function A.copy()
         if not ok then
           vim.notify("[explorer] copy failed: " .. tostring(err), vim.log.levels.ERROR)
         else
+          push_trash_undo("copy → " .. rel_to_root(dest), { dest })
           A.refresh()
         end
       end)
@@ -770,11 +864,15 @@ function A.copy()
 
       local pending = #paths
       local errors = {}
+      local copied = {}
       local function check_done()
         pending = pending - 1
         if pending == 0 then
           if #errors > 0 then
             vim.notify("[explorer] copy errors:\n" .. table.concat(errors, "\n"), vim.log.levels.ERROR)
+          end
+          if #copied > 0 then
+            push_trash_undo("copy " .. #copied .. " items → " .. rel_to_root(dest), copied)
           end
           marks.clear()
           A.refresh()
@@ -784,7 +882,9 @@ function A.copy()
       for _, p in ipairs(paths) do
         local target = tree.join(dest, fn.fnamemodify(p, ":t"))
         copy_path_async(p, target, function(ok, err)
-          if not ok then
+          if ok then
+            copied[#copied + 1] = target
+          else
             errors[#errors + 1] = tostring(err or ("failed to copy " .. p))
           end
           check_done()
@@ -901,6 +1001,31 @@ function A.toggle_hidden()
   render.render()
 end
 
+---Toggle the view that lists only files with git changes.
+function A.toggle_changes_view()
+  S.view = S.view ~= "changes" and "changes" or nil
+  if S.view == "changes" then
+    git.fetch()
+  end
+  render.render()
+end
+
+---Cycle the sort mode (name → type → modified → size).
+function A.cycle_sort()
+  local modes = tree.SORT_MODES
+  local cur = tree.sort_mode()
+  local next_mode = modes[1]
+  for i, m in ipairs(modes) do
+    if m == cur then
+      next_mode = modes[i % #modes + 1]
+    end
+  end
+  S.sort_mode = next_mode
+  S.scan_cache = {} -- listings are cached already sorted
+  render.render()
+  vim.notify("[explorer] sort: " .. next_mode, vim.log.levels.INFO)
+end
+
 function A.toggle_width()
   require("custom.explorer.win").toggle_width()
 end
@@ -929,6 +1054,29 @@ function A.copy_path()
     fn.setreg("+", choice.val)
     fn.setreg('"', choice.val)
     vim.notify("[explorer] " .. choice.val, vim.log.levels.INFO)
+  end)
+end
+
+---Undo the most recent rename / move / copy / create (asks first).
+function A.undo()
+  local entry = undo.peek()
+  if not entry then
+    vim.notify("[explorer] nothing to undo", vim.log.levels.INFO)
+    return
+  end
+  ui.confirm({ title = " Undo ", prompt = "Undo " .. entry.label .. "?" }, function(yes)
+    if not yes or undo.peek() ~= entry then
+      return
+    end
+    undo.pop()
+    entry.revert(function(ok, err)
+      if ok then
+        vim.notify("[explorer] undone: " .. entry.label, vim.log.levels.INFO)
+      else
+        vim.notify("[explorer] undo failed: " .. tostring(err), vim.log.levels.ERROR)
+      end
+      A.refresh()
+    end)
   end)
 end
 

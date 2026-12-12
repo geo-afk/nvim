@@ -253,7 +253,7 @@ end
 -- ── activate ──────────────────────────────────────────────────────────────
 
 function M.activate()
-  if not (S.win and api.nvim_win_is_valid(S.win)) then
+  if not (S.win and api.nvim_win_is_valid(S.win)) or S.edit_mode then
     return
   end
   S.search_active = true

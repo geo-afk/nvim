@@ -96,11 +96,13 @@ end
 
 -- ── Winbar ────────────────────────────────────────────────────────────────
 --
---   󰉋 nvim   main                         ●3     (normal)
---   󰉋 nvim   main                  render  3     (filter kept)
+--   󰉋 nvim                               (normal)
+--   󰉋 nvim                    render  3  (filter kept)
+--   󰉋 nvim          EDIT :w apply        (edit mode)
 --
--- render_winbar() is synchronous and cheap (called on every paint); the git
--- branch is fetched asynchronously by update_winbar() and cached.
+-- The git branch and changed-file counts are not repeated here: the
+-- statusline already shows them.  render_winbar() is synchronous and cheap
+-- (called on every paint).
 
 local function esc(text)
   return (tostring(text or ""):gsub("%%", "%%%%"))
@@ -112,44 +114,29 @@ function M.render_winbar()
   end
   local root = S.root or vim.fn.getcwd()
   local bar = { "%#ExplorerWinbar# 󰉋 ", esc(vim.fn.fnamemodify(root, ":t")) }
-  if S.git_branch then
-    bar[#bar + 1] = "%#ExplorerWinbarBranch#   " .. esc(S.git_branch)
-  end
   bar[#bar + 1] = "%<%=%#ExplorerWinbar#"
+  local tree_mod = require("custom.explorer.tree")
+  if S.edit_mode then
+    bar[#bar + 1] = "%#ExplorerPopupDangerTitle# EDIT :w apply "
+  end
+  if S.view == "changes" then
+    bar[#bar + 1] = "%#ExplorerGitModified# changes "
+  end
+  if tree_mod.sort_mode() ~= "name" then
+    bar[#bar + 1] = "%#ExplorerWinbarBranch#󰒺 " .. tree_mod.sort_mode() .. " "
+  end
   if S.filter and S.filter ~= "" and not S.search_active then
     local n = require("custom.explorer.search_ui").match_count()
     bar[#bar + 1] = "%#ExplorerSearchCount# " .. esc(S.filter) .. " " .. n .. " "
-  else
-    local changes = vim.tbl_count(S.git or {})
-    if changes > 0 then
-      bar[#bar + 1] = "%#ExplorerGitModified#●" .. changes .. " "
-    end
   end
   pcall(function()
     vim.wo[S.win].winbar = table.concat(bar)
   end)
 end
 
----Re-read the branch for the current root, then redraw the winbar.
+---Kept for callers that refresh the winbar after a root change.
 function M.update_winbar()
-  local root = S.root or vim.fn.getcwd()
-  if S.git_branch_root ~= root then
-    S.git_branch = nil
-  end
   M.render_winbar()
-  vim.system(
-    { "git", "--no-optional-locks", "-C", root, "branch", "--show-current" },
-    { text = true },
-    vim.schedule_wrap(function(out)
-      if root ~= S.root then
-        return
-      end
-      local branch = out.code == 0 and vim.trim(out.stdout or "") or ""
-      S.git_branch = branch ~= "" and branch or nil
-      S.git_branch_root = root
-      M.render_winbar()
-    end)
-  )
 end
 
 function M.apply_window_options(win)
@@ -249,6 +236,15 @@ function M.keymap_spec()
     { section = "Files", key = "move", desc = "Move into a folder (picker)", run = A.move },
     { section = "Files", key = "delete", desc = "Delete item or marked items", run = A.delete },
     { section = "Files", key = "mark", desc = "Toggle mark", run = A.toggle_mark },
+    { section = "Files", key = "undo", desc = "Undo last rename/move/copy/create", run = A.undo },
+    {
+      section = "Files",
+      key = "edit_mode",
+      desc = "Edit tree as text (:w to apply)",
+      run = function()
+        require("custom.explorer.edit").enter()
+      end,
+    },
     {
       section = "Filter",
       key = "search",
@@ -269,6 +265,7 @@ function M.keymap_spec()
     },
     { section = "Git", key = "git_stage", desc = "Stage item or marked items", run = A.git_stage },
     { section = "Git", key = "git_restore", desc = "Unstage / discard changes…", run = A.git_restore },
+    { section = "Git", key = "changes_view", desc = "Show only changed files", run = A.toggle_changes_view },
     {
       section = "Projects",
       key = "projects",
@@ -279,6 +276,7 @@ function M.keymap_spec()
     },
     { section = "Projects", key = "add_project", desc = "Pin current root", run = A.add_project },
     { section = "View", key = "toggle_hidden", desc = "Toggle hidden files", run = A.toggle_hidden },
+    { section = "View", key = "cycle_sort", desc = "Sort: name → type → modified → size", run = A.cycle_sort },
     { section = "View", key = "toggle_width", desc = "Toggle wide sidebar", run = A.toggle_width },
     {
       section = "View",

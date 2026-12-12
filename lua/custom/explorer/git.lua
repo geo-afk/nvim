@@ -234,6 +234,9 @@ function M.fetch()
       S.git = new_git
       S.git_dirs = dir_status
       S.git_stats = new_stats
+      if S.view == "changes" then
+        require("custom.explorer.render").render() -- the list itself changed
+      end
       M.apply()
     end
 

@@ -83,7 +83,9 @@ end
 
 api.nvim_set_decoration_provider(PROVIDER_NS, {
   on_win = function(_, _, bufnr)
-    return bufnr == S.buf
+    -- In edit mode rows move as you type; plain text is safer than stale
+    -- highlight positions.
+    return bufnr == S.buf and not S.edit_mode
   end,
   on_line = function(_, _, bufnr, row)
     draw_row(bufnr, row)
@@ -137,6 +139,9 @@ end
 local function footer_line()
   local c = cfg.get()
   if #S.items == 0 then
+    if S.view == "changes" then
+      return PAD .. "  " .. (c.empty_changes_label or "No changes"), "ExplorerEmpty"
+    end
     if S.filter and S.filter ~= "" then
       return PAD .. "󰱼  " .. (c.empty_search_label or "No matching files"), "ExplorerEmpty"
     end
@@ -156,8 +161,8 @@ end
 ---@param restore_cursor boolean keep the cursor on the same path
 local function write_rows(restore_cursor)
   local buf = S.buf
-  if not (buf and api.nvim_buf_is_valid(buf)) then
-    return
+  if not (buf and api.nvim_buf_is_valid(buf)) or S.edit_mode then
+    return -- never overwrite text being edited
   end
 
   local cursor_path
@@ -260,7 +265,7 @@ end
 local _scheduled = false
 
 function M.render()
-  if _scheduled then
+  if _scheduled or S.edit_mode then
     return
   end
   _scheduled = true

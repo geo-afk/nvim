@@ -25,7 +25,7 @@ M.NS = NS
 
 function M.paint()
   local buf = S.buf
-  if not (buf and api.nvim_buf_is_valid(buf)) then
+  if not (buf and api.nvim_buf_is_valid(buf)) or S.edit_mode then
     return
   end
   api.nvim_buf_clear_namespace(buf, NS, 0, -1)
@@ -87,8 +87,6 @@ function M.paint()
     end
   end
 
-  -- The winbar shows the number of changed files.
-  require("custom.explorer.win").render_winbar()
 end
 
 return M

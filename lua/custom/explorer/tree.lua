@@ -47,6 +47,47 @@ M.parent = function(p)
   return p:match("^(.*)/[^/]+$") or "/"
 end
 
+-- ── Sort modes ────────────────────────────────────────────────────────────
+--
+-- Folders always come first.  "name" and "type" need only the directory
+-- listing; "modified" and "size" stat each entry once per scan (the result
+-- is cached with the listing).
+
+M.SORT_MODES = { "name", "type", "modified", "size" }
+
+function M.sort_mode()
+  return S.sort_mode or cfg.get().sort or "name"
+end
+
+local function ext_of(name)
+  return (name:match("%.([^.]+)$") or ""):lower()
+end
+
+local function sorter(mode)
+  return function(a, b)
+    local ad = a.type == "directory" and 0 or 1
+    local bd = b.type == "directory" and 0 or 1
+    if ad ~= bd then
+      return ad < bd
+    end
+    if mode == "type" then
+      local ae, be = ext_of(a.name), ext_of(b.name)
+      if ae ~= be then
+        return ae < be
+      end
+    elseif mode == "modified" then
+      if (a.mtime or 0) ~= (b.mtime or 0) then
+        return (a.mtime or 0) > (b.mtime or 0) -- newest first
+      end
+    elseif mode == "size" and ad == 1 then
+      if (a.size or 0) ~= (b.size or 0) then
+        return (a.size or 0) > (b.size or 0) -- largest first
+      end
+    end
+    return a.name:lower() < b.name:lower()
+  end
+end
+
 -- ── Concurrency gate ──────────────────────────────────────────────────────
 --
 -- Prevents opening too many simultaneous uv.fs_scandir handles, which in
@@ -126,17 +167,17 @@ local function scan(path, show_hidden, cb)
         end
         -- Sort: directories first, then by name (case-insensitive)
         local entries = {}
+        local mode = M.sort_mode()
+        local need_stat = mode == "modified" or mode == "size"
         for _, e in ipairs(raw) do
+          if need_stat then
+            local st = uv.fs_stat(e.path)
+            e.mtime = st and st.mtime and st.mtime.sec or 0
+            e.size = st and st.size or 0
+          end
           entries[#entries + 1] = e
         end
-        table.sort(entries, function(a, b)
-          local ad = a.type == "directory" and 0 or 1
-          local bd = b.type == "directory" and 0 or 1
-          if ad ~= bd then
-            return ad < bd
-          end
-          return a.name:lower() < b.name:lower()
-        end)
+        table.sort(entries, sorter(mode))
         if S.scan_cache then
           S.scan_cache[cache_key] = { entries = entries, hidden_count = hidden_count }
         end
@@ -369,8 +410,14 @@ local function build_from_index(files, filter, tc)
     entries[i] = { rel = rel, name = rel:match("([^/]+)$") or rel }
   end
 
-  local res = vim.fn.matchfuzzypos(entries, query, { key = by_path and "rel" or "name", limit = MAX_MATCHES })
-  local matched, positions, scores = res[1], res[2], res[3]
+  local matched, positions, scores
+  if query == "" then
+    -- No query (changes view): every path, unscored.
+    matched, positions, scores = entries, {}, {}
+  else
+    local res = vim.fn.matchfuzzypos(entries, query, { key = by_path and "rel" or "name", limit = MAX_MATCHES })
+    matched, positions, scores = res[1], res[2], res[3]
+  end
 
   -- Build a nested tree of the matches.
   local root_node = { children = {}, by_name = {} }
@@ -394,7 +441,7 @@ local function build_from_index(files, filter, tc)
       path = acc .. "/" .. e.name,
       is_dir = false,
       _match_score = scores[i],
-      _match_positions = name_positions(key_text, e.name, positions[i]),
+      _match_positions = positions[i] and name_positions(key_text, e.name, positions[i]) or nil,
     }
   end
 
@@ -446,6 +493,20 @@ function M.build(tok, filter, done)
         done(result)
       end
     end)
+  end
+
+  -- Changes view: only files git reports, as a fully expanded tree.
+  if S.view == "changes" then
+    local prefix = S.root .. "/"
+    local rels = {}
+    for path in pairs(S.git or {}) do
+      if vim.startswith(path, prefix) then
+        rels[#rels + 1] = path:sub(#prefix + 1)
+      end
+    end
+    table.sort(rels)
+    done((build_from_index(rels, filter or "", tc)))
+    return
   end
 
   if not filter or filter == "" then
