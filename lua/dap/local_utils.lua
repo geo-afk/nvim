@@ -52,10 +52,14 @@ function M.webpack_source_maps(web_root)
 end
 
 --- Resolve vscode-js-debug path (data dir or VSCODE_JS_DEBUG_PATH env var).
----@return string
-function M.js_debug_path()
+--- With opts.quiet no warning is shown (used while setting up adapters; the
+--- warning is shown when a JS debug session actually starts).
+---@param opts? { quiet?: boolean }
+---@return string path, boolean found
+function M.js_debug_path(opts)
+  opts = opts or {}
   local env = os.getenv("VSCODE_JS_DEBUG_PATH")
-  if env and vim.fn.isdirectory(env) == 1 then return env end
+  if env and vim.fn.isdirectory(env) == 1 then return env, true end
   local candidates = {
     vim.fn.stdpath("data") .. "/vscode-js-debug",
     vim.fn.stdpath("data") .. "/mason/packages/js-debug-adapter",
@@ -63,15 +67,17 @@ function M.js_debug_path()
   }
   for _, path in ipairs(candidates) do
     if vim.fn.isdirectory(path) == 1 then
-      return path
+      return path, true
     end
   end
 
-  vim.notify(
-    "[dap/js] vscode-js-debug not found. Set VSCODE_JS_DEBUG_PATH or install/build microsoft/vscode-js-debug.",
-    vim.log.levels.WARN
-  )
-  return candidates[1]
+  if not opts.quiet then
+    vim.notify(
+      "[dap/js] vscode-js-debug not found. Set VSCODE_JS_DEBUG_PATH or install/build microsoft/vscode-js-debug.",
+      vim.log.levels.WARN
+    )
+  end
+  return candidates[1], false
 end
 
 --- Return true when the file exists relative to cwd or as absolute path.

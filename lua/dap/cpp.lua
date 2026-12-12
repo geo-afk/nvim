@@ -32,14 +32,18 @@ end
 -- ---------------------------------------------------------------------------
 -- Adapters
 -- ---------------------------------------------------------------------------
-dap.adapters.cppdbg = {
-  id = "cppdbg",
-  type = "executable",
-  command = get_cpptools_path(),
-  options = {
-    detached = false,
-  },
-}
+-- Resolved when a C/C++ session starts (not when dap loads), so a missing
+-- OpenDebugAD7 only warns when you actually debug C/C++.
+dap.adapters.cppdbg = function(callback)
+  callback({
+    id = "cppdbg",
+    type = "executable",
+    command = get_cpptools_path(),
+    options = {
+      detached = false,
+    },
+  })
+end
 
 -- Alias for cpptools
 dap.adapters.cpptools = dap.adapters.cppdbg

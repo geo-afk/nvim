@@ -15,8 +15,19 @@ local u = require("dap.local_utils")
 -- ---------------------------------------------------------------------------
 local vjs_ok, vjs = pcall(require, "dap-vscode-js")
 if vjs_ok then
+  -- Resolve quietly at setup (dap also loads for other languages, e.g. Java);
+  -- warn only when a JS session is started without the adapter installed.
+  local js_path, js_found = u.js_debug_path({ quiet = true })
+  if not js_found then
+    dap.listeners.on_config["js-debug-missing"] = function(config)
+      if type(config.type) == "string" and (config.type:find("^pwa%-") or config.type == "node-terminal") then
+        u.js_debug_path() -- warns
+      end
+      return config
+    end
+  end
   vjs.setup({
-    debugger_path  = u.js_debug_path(),
+    debugger_path  = js_path,
     adapters       = { "pwa-node", "pwa-chrome", "pwa-msedge", "node-terminal", "pwa-extensionHost" },
     log_file_path  = vim.fn.stdpath("cache") .. "/dap_vscode_js.log",
     log_file_level = false,

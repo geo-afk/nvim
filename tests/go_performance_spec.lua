@@ -14,14 +14,19 @@ assert_equal(settings.vulncheck, "Off", "automatic vulnerability scanning must r
 assert_equal(settings.codelenses.gc_details, false, "compiler-detail lenses must remain disabled")
 assert_equal(settings.codelenses.run_govulncheck, false, "vulnerability lenses must remain disabled")
 
+-- Every filter uses -**/ so it applies at any depth.
 local expected_filters = {
   "-**/.git",
   "-**/node_modules",
   "-**/vendor",
   "-**/tmp",
   "-**/dist",
+  "-**/examples",
 }
-assert_equal(settings.directoryFilters, expected_filters, "workspace exclusions must apply recursively")
+assert_equal(settings.directoryFilters, expected_filters, "gopls workspace exclusions changed")
+for _, f in ipairs(settings.directoryFilters) do
+  assert_equal(f:sub(1, 4), "-**/", "workspace exclusion must apply at any depth: " .. f)
+end
 
 local go_setup = require("config.lsp.setup.go")
 local original_priority = vim.hl.priorities.semantic_tokens

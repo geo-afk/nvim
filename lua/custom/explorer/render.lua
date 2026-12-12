@@ -201,6 +201,9 @@ local function write_rows(restore_cursor)
   require("custom.explorer.diagnostics").compute()
   require("custom.explorer.gutter").paint()
   search_ui.paint()
+  -- Per-directory file watching (platforms without recursive watching)
+  -- follows the folders that are open now.
+  require("custom.explorer")._sync_watchers()
 
   if restore_cursor and S.win and api.nvim_win_is_valid(S.win) and #S.items > 0 then
     local target

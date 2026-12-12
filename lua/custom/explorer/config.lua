@@ -36,6 +36,9 @@ M.defaults = {
   follow_file = true,
   auto_close = false,
   delete_to_trash = true,
+  -- File watching: "auto" (recursive on Windows/macOS, one watcher per open
+  -- folder elsewhere), "recursive" or "per_dir".
+  watch = "auto",
 
   icons = { style = "auto" },
 

@@ -299,7 +299,13 @@ if powershell then
 end
 
 vim.filetype.add({
+  filename = {
+    [".env"] = "dotenv",
+  },
   pattern = {
     ["[jt]sconfig.*.json"] = "jsonc",
+    -- .env.local, .env.production, …
+    -- (priority beats Neovim's own "env" pattern for these names)
+    [".*/%.env%.[%w_.-]+"] = { "dotenv", { priority = 10 } },
   },
 })

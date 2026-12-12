@@ -6,8 +6,8 @@ local map = vim.keymap.set
 local noremap_s = { noremap = true, silent = true }
 
 -- ── 1. General & Editor Navigation ──────────────────────────────────────────
-map("n", "j", "v:count == 0 ? 'gj' : 'j'", { expr = true, desc = "Down (wrap-aware)" })
-map("n", "k", "v:count == 0 ? 'gk' : 'k'", { expr = true, desc = "Up (wrap-aware)" })
+map({ "n", "x" }, "j", "v:count == 0 ? 'gj' : 'j'", { expr = true, desc = "Down (wrap-aware)" })
+map({ "n", "x" }, "k", "v:count == 0 ? 'gk' : 'k'", { expr = true, desc = "Up (wrap-aware)" })
 
 -- Clear search highlight
 map("n", "<Esc>", function()
@@ -28,6 +28,7 @@ map("n", "<C-Right>", "<cmd>vertical resize +2<CR>", noremap_s)
 
 -- Centered scrolling
 map("n", "n", "nzz", noremap_s)
+map("n", "N", "Nzz", noremap_s)
 map("n", "<C-d>", "<C-d>zz", noremap_s)
 map("n", "<C-u>", "<C-u>zz", noremap_s)
 
@@ -52,7 +53,7 @@ map("n", "<leader>ww", "<cmd>w<CR>", { desc = "Save file" })
 map("n", "<leader>wa", "<cmd>wall ++p<CR>", { desc = "Save all (auto-parents)" })
 
 -- Paste without replacing clipboard
-map("v", "<leader>P", '"_dP', vim.tbl_extend("force", noremap_s, { desc = "Paste without yanking" }))
+map("x", "<leader>P", '"_dP', vim.tbl_extend("force", noremap_s, { desc = "Paste without yanking" }))
 
 -- Restart Neovim (Native 0.12 command)
 map("n", "<leader>nr", function()

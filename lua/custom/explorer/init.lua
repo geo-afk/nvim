@@ -218,35 +218,100 @@ local function on_watch_event(filename, events)
   schedule_flush()
 end
 
-local function watch_start()
-  if _watcher then
-    pcall(function()
-      _watcher:stop()
-    end)
-    pcall(function()
-      _watcher:close()
-    end)
-    _watcher = nil
+local function close_handle(h)
+  pcall(function()
+    h:stop()
+  end)
+  pcall(function()
+    h:close()
+  end)
+end
+
+-- Recursive fs_event watching exists only on Windows and macOS.  Elsewhere
+-- (Linux, BSD) each visible directory gets its own non-recursive watcher:
+-- the root, every open folder, and .git (for index/HEAD/refs changes).
+-- config.watch = "auto" | "recursive" | "per_dir" overrides the choice.
+local function use_recursive()
+  local mode = cfg.get().watch or "auto"
+  if mode == "recursive" then
+    return true
+  elseif mode == "per_dir" then
+    return false
   end
+  return vim.fn.has("win32") == 1 or vim.fn.has("mac") == 1
+end
+
+local _dir_watchers = {} -- dir -> fs_event handle (per-directory mode)
+
+---Start a watcher on `dir`; events are reported relative to S.root.
+local function watch_dir(dir, recursive)
   local w = vim.uv.new_fs_event()
   if not w then
-    return
+    return nil
   end
+  local prefix = dir == S.root and "" or dir:sub(#S.root + 2) .. "/"
   local ok = w:start(
-    S.root,
-    { recursive = true },
+    dir,
+    { recursive = recursive },
     vim.schedule_wrap(function(err, filename, events)
       if not err then
-        on_watch_event(filename, events)
+        on_watch_event(filename and (prefix .. filename) or nil, events)
       end
     end)
   )
   if ok == 0 or ok == nil then
-    _watcher = w
+    return w
+  end
+  close_handle(w)
+  return nil
+end
+
+---Per-directory mode: watch exactly the root, the open folders under it and
+---.git.  Called after every repaint (folders opened/closed) and root change.
+function M._sync_watchers()
+  if not S.root or use_recursive() or not (S.win and vim.api.nvim_win_is_valid(S.win)) then
+    return
+  end
+  local wanted = { [S.root] = true }
+  local git_dir = S.root .. "/.git"
+  if vim.fn.isdirectory(git_dir) == 1 then
+    wanted[git_dir] = true
+  end
+  for dir, open in pairs(S.open_dirs or {}) do
+    if open and vim.startswith(dir, S.root .. "/") and vim.fn.isdirectory(dir) == 1 then
+      wanted[dir] = true
+    end
+  end
+  for dir, h in pairs(_dir_watchers) do
+    if not wanted[dir] then
+      close_handle(h)
+      _dir_watchers[dir] = nil
+    end
+  end
+  for dir in pairs(wanted) do
+    if not _dir_watchers[dir] then
+      _dir_watchers[dir] = watch_dir(dir, false)
+    end
+  end
+end
+
+local function stop_watchers()
+  if _watcher then
+    close_handle(_watcher)
+    _watcher = nil
+  end
+  for dir, h in pairs(_dir_watchers) do
+    close_handle(h)
+    _dir_watchers[dir] = nil
+  end
+end
+
+local function watch_start()
+  stop_watchers()
+  if use_recursive() then
+    _watcher = watch_dir(S.root, true)
   else
-    pcall(function()
-      w:close()
-    end)
+    M._sync_watchers()
   end
 end
 
@@ -257,15 +322,7 @@ local function watch_stop()
     end)
     _debounce = nil
   end
-  if _watcher then
-    pcall(function()
-      _watcher:stop()
-    end)
-    pcall(function()
-      _watcher:close()
-    end)
-    _watcher = nil
-  end
+  stop_watchers()
 end
 
 -- ── Root switching ────────────────────────────────────────────────────────

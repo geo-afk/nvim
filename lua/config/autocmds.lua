@@ -79,12 +79,12 @@ autocmd("InsertLeave", {
 })
 
 -- ── Spell for prose files ─────────────────────────────────────────────────────
-autocmd({ "BufRead", "BufNewFile" }, {
+-- By filetype (not file pattern); uses the global 'spelllang' (options.lua).
+autocmd("FileType", {
   group = G,
-  pattern = { "*.txt", "*.md", "*.tex" },
+  pattern = { "text", "markdown", "tex", "plaintex" },
   callback = function()
     vim.opt_local.spell = true
-    vim.opt_local.spelllang = "en"
   end,
 })
 
@@ -103,6 +103,10 @@ autocmd("BufWritePre", {
   callback = function(ev)
     local bo = vim.bo[ev.buf]
     if bo.binary or bo.buftype ~= "" then
+      return
+    end
+    -- Markdown: two trailing spaces are a hard line break.
+    if bo.filetype == "markdown" then
       return
     end
     local stats = vim.uv.fs_stat(vim.api.nvim_buf_get_name(ev.buf))
@@ -144,18 +148,6 @@ autocmd("FileType", {
   group = G,
   callback = function()
     vim.opt_local.formatoptions:remove({ "c", "r", "o" })
-  end,
-})
-
--- ── MarkSet: visual feedback (0.12-new) ──────────────────────────────────────
-autocmd("MarkSet", {
-  group = G,
-  desc = "[0.12] Echo mark on set",
-  callback = function(ev)
-    local d = ev.data or {}
-    local mark = d.mark or "?"
-    local line = (d.pos or {})[1] or "?"
-    vim.notify(("Mark '%s' set at line %s"):format(mark, line), vim.log.levels.INFO)
   end,
 })
 
@@ -219,36 +211,6 @@ autocmd("ColorScheme", {
 
 vim.api.nvim_exec_autocmds("ColorScheme", { pattern = "*", group = G })
 
--- ── Startup args (0.12-new) ───────────────────────────────────────────────────
-autocmd("VimEnter", {
-  group = G,
-  once = true,
-  callback = function()
-    local args = vim.v.argf
-    if args and #args > 0 then
-      vim.notify("Startup args: " .. table.concat(args, ", "), vim.log.levels.INFO)
-    end
-  end,
-})
-
--- ── Terminal busy flag (0.12) ─────────────────────────────────────────────────
-autocmd("TermOpen", {
-  group = G,
-  callback = function(ev)
-    if vim.api.nvim_buf_is_valid(ev.buf) then
-      vim.bo[ev.buf].busy = 1
-    end
-  end,
-})
-autocmd("TermClose", {
-  group = G,
-  callback = function(ev)
-    if vim.api.nvim_buf_is_valid(ev.buf) then
-      vim.bo[ev.buf].busy = 0
-    end
-  end,
-})
-
 -- ── Quick-close utility buffers ───────────────────────────────────────────────
 autocmd("FileType", {
   group = QC,
@@ -259,11 +221,12 @@ autocmd("FileType", {
 })
 
 -- ── Environment Files (.env) ──────────────────────────────────────────────────
-autocmd({ "BufRead", "BufNewFile" }, {
+-- The dotenv filetype is registered in options.lua (vim.filetype.add); secrets
+-- files get no diagnostics.
+autocmd("FileType", {
   group = G,
-  pattern = { ".env", ".env.*" },
+  pattern = "dotenv",
   callback = function(ev)
-    vim.bo[ev.buf].filetype = "dotenv"
     vim.diagnostic.enable(false, { bufnr = ev.buf })
   end,
 })

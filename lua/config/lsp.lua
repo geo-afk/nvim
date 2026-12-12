@@ -62,8 +62,88 @@ local function map_if_free(buf, lhs, rhs, opts)
   vim.keymap.set("n", lhs, rhs, opts)
 end
 
+---Keymaps that depend on what the server supports.  Idempotent: also run
+---when a server registers capabilities dynamically after LspAttach (jdtls
+---registers textDocument/definition that way, so a check at attach time
+---alone left gd unmapped in Java buffers).
+---@param client vim.lsp.Client
+---@param buf integer
+local function capability_keymaps(client, buf)
+  if not vim.api.nvim_buf_is_valid(buf) then
+    return
+  end
+  local opts = function(desc)
+    return { buffer = buf, desc = desc }
+  end
+
+  -- Navigation (grn/gra/grr/gri/K are Neovim defaults; extras below)
+  if client:supports_method("textDocument/definition") then
+    map_if_free(buf, "gd", vim.lsp.buf.definition, opts("LSP: Definition"))
+    -- Peeks live under <leader>c so J (join lines), gi and gm keep their
+    -- built-in meanings in LSP buffers.
+    vim.keymap.set("n", "<leader>cd", function()
+      require("utils.peek").peek_definition()
+    end, opts("Peek Definition"))
+  end
+
+  if client:supports_method("textDocument/declaration") then
+    vim.keymap.set("n", "gD", vim.lsp.buf.declaration, opts("LSP: Declaration"))
+  end
+
+  if client:supports_method("textDocument/hover") then
+    local function hover()
+      if #vim.lsp.get_clients({ bufnr = buf, name = "jdtls" }) > 0 then
+        require("custom.java_hover").hover(buf)
+        return
+      end
+      vim.lsp.buf.hover({ border = "rounded", focusable = true })
+    end
+    -- <C-k> is left alone: it is global window navigation (config/keymaps.lua).
+    map_if_free(buf, "K", hover, opts("LSP: Hover documentation"))
+  end
+
+  if client:supports_method("textDocument/signatureHelp") then
+    vim.keymap.set("n", "gs", vim.lsp.buf.signature_help, opts("LSP: Signature help"))
+  end
+
+  if client:supports_method("textDocument/rename") then
+    vim.keymap.set("n", "<leader>cr", function()
+      require("config.lsp.functions.rename").rename()
+    end, opts("LSP: Rename all instances"))
+  end
+
+  if client:supports_method("textDocument/implementation") then
+    vim.keymap.set("n", "<leader>cI", function()
+      require("utils.peek").peek_implementation()
+    end, opts("Peek Implementation"))
+  end
+
+  -- Diagnostics
+  vim.keymap.set("n", "<leader>cx", function()
+    require("utils.peek").peek_diagnostics()
+  end, opts("Peek Diagnostics"))
+end
+
 -- ── Shared LspAttach handler ──────────────────────────────────────────────────
 local function setup_attach()
+  -- Re-apply capability keymaps after dynamic registration.
+  local register = vim.lsp.handlers["client/registerCapability"]
+  if register and not vim.g.config_lsp_register_wrapped then
+    vim.g.config_lsp_register_wrapped = true
+    vim.lsp.handlers["client/registerCapability"] = function(err, result, ctx, config)
+      local ret = register(err, result, ctx, config)
+      local client = vim.lsp.get_client_by_id(ctx.client_id)
+      if client then
+        vim.schedule(function()
+          for b in pairs(client.attached_buffers) do
+            capability_keymaps(client, b)
+          end
+        end)
+      end
+      return ret
+    end
+  end
+
   vim.api.nvim_create_autocmd("LspAttach", {
     group = vim.api.nvim_create_augroup("config_lsp_attach", { clear = true }),
     callback = function(ev)
@@ -83,50 +163,9 @@ local function setup_attach()
       require("config.lsp.setup.clangd").setup(buf, client)
       require("config.lsp.setup.java").setup(buf, client)
 
-      -- Navigation (grn/gra/grr/gri/K are Neovim defaults; extras below)
-      if client:supports_method("textDocument/definition") then
-        map_if_free(buf, "gd", vim.lsp.buf.definition, opts("LSP: Definition"))
-        vim.keymap.set("n", "<S-j>", function()
-          require("utils.peek").peek_definition()
-        end, opts("Peek Definition"))
-      end
-
-      if client:supports_method("textDocument/declaration") then
-        vim.keymap.set("n", "gD", vim.lsp.buf.declaration, opts("LSP: Declaration"))
-      end
-
-      if client:supports_method("textDocument/hover") then
-        local function hover()
-          if #vim.lsp.get_clients({ bufnr = buf, name = "jdtls" }) > 0 then
-            require("custom.java_hover").hover(buf)
-            return
-          end
-          vim.lsp.buf.hover({ border = "rounded", focusable = true })
-        end
-        -- <C-k> is left alone: it is global window navigation (config/keymaps.lua).
-        map_if_free(buf, "K", hover, opts("LSP: Hover documentation"))
-      end
-
-      if client:supports_method("textDocument/signatureHelp") then
-        vim.keymap.set("n", "gs", vim.lsp.buf.signature_help, opts("LSP: Signature help"))
-      end
-
-      if client:supports_method("textDocument/rename") then
-        vim.keymap.set("n", "<leader>cr", function()
-          require("config.lsp.functions.rename").rename()
-        end, opts("LSP: Rename all instances"))
-      end
-
-      if client:supports_method("textDocument/implementation") then
-        vim.keymap.set("n", "gi", function()
-          require("utils.peek").peek_implementation()
-        end, opts("Peek Implementation"))
-      end
-
-      -- Diagnostics
-      vim.keymap.set("n", "gm", function()
-        require("utils.peek").peek_diagnostics()
-      end, opts("Peek Diagnostics"))
+      -- Capability-gated keymaps (re-applied when a server registers
+      -- capabilities after attaching; see setup_attach).
+      capability_keymaps(client, buf)
 
       -- <leader>ca / <leader>cA are mapped globally by custom.code_action.setup().
 
@@ -138,15 +177,6 @@ local function setup_attach()
           vim.lsp.inlay_hint.enable(not enabled, { bufnr = buf })
           vim.notify("Inlay hints " .. (enabled and "disabled" or "enabled"), vim.log.levels.INFO)
         end, opts("[0.12] Toggle inlay hints"))
-      end
-
-      -- [0.12-new] Document colour decorations (Restricted for performance)
-      -- On by default in 0.12; opt every other filetype out per buffer. (A
-      -- global disable cannot be overridden per buffer: the client check
-      -- falls back to the global flag.)
-      local color_fts = { css = true, scss = true, less = true, html = true, typescriptreact = true, javascriptreact = true }
-      if client:supports_method("textDocument/documentColor") and not color_fts[vim.bo[buf].filetype] then
-        vim.lsp.document_color.enable(false, { bufnr = buf })
       end
 
       -- [0.12-new] Code lens
@@ -174,11 +204,6 @@ local function setup_attach()
             vim.log.levels.INFO
           )
         end, opts("[0.12] Toggle linked editing ranges"))
-      end
-
-      -- [0.12-new] Inline completion (ghost text from AI servers)
-      if client:supports_method("textDocument/inlineCompletion") then
-        vim.notify("Inline completion: " .. client.name, vim.log.levels.INFO)
       end
 
       local server_capabilities = client.server_capabilities
@@ -334,9 +359,10 @@ end
 
 -- ── Public entry point ────────────────────────────────────────────────────────
 function M.setup()
-  -- Document colours render as backgrounds; LspAttach limits them to the
-  -- colour-heavy filetypes.
-  vim.lsp.document_color.enable(true, nil, { style = "background" })
+  -- Colour swatches come from nvim-highlight-colors (plugins/color-highlight,
+  -- all filetypes incl. Tailwind); LSP document colours would draw the same
+  -- backgrounds a second time in CSS/HTML/JSX.
+  vim.lsp.document_color.enable(false)
 
   -- LSP reference highlights (set once instead of on every LspAttach).
   local function set_reference_hl()
