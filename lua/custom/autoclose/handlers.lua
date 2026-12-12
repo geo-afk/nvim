@@ -39,18 +39,21 @@ function M.handle_backspace()
   return "<BS>"
 end
 
-local OPEN_ABOVE = "<CR><Cmd>lua require('custom.autoclose.handlers').open_line_above()<CR>"
+local OPEN_ABOVE = "<CR><Cmd>lua require('custom.autoclose.handlers').open_line_above(true)<CR>"
+-- Blocks whose content is not indented (triple quotes, Markdown fences).
+local OPEN_BLOCK = "<CR><Cmd>lua require('custom.autoclose.handlers').open_line_above(false)<CR>"
 
 ---After <CR> between a pair the cursor is on the closer's line; insert an
 ---indented line above it and put the cursor there (without leaving Insert).
-function M.open_line_above()
+---@param indent boolean indent the new line one level
+function M.open_line_above(indent)
   local row = vim.api.nvim_win_get_cursor(0)[1]
   -- Indent relative to the opener's line; indentexpr may have mis-indented
   -- the closer, so align it with the opener too.
   local opener_line = vim.api.nvim_buf_get_lines(0, row - 2, row - 1, false)[1] or ""
   local closer_line = vim.api.nvim_buf_get_lines(0, row - 1, row, false)[1] or ""
   local base = opener_line:match("^%s*")
-  local unit = vim.bo.expandtab and (" "):rep(vim.fn.shiftwidth()) or "\t"
+  local unit = not indent and "" or (vim.bo.expandtab and (" "):rep(vim.fn.shiftwidth()) or "\t")
   local closer = base .. closer_line:gsub("^%s*", "")
   vim.api.nvim_buf_set_lines(0, row - 1, row, false, { base .. unit, closer })
   vim.api.nvim_win_set_cursor(0, { row, #base + #unit })
@@ -89,6 +92,13 @@ function M.handle_cr()
   -- running every InsertLeave hook); a <Cmd> call never leaves Insert mode.
   if cr_pairs[char_before] == char_after then
     return OPEN_ABOVE
+  end
+
+  -- Triple quotes / fences: """|""" → block (content not indented)
+  local before3 = col >= 3 and line:sub(col - 2, col) or ""
+  local after3 = line:sub(col + 1, col + 3)
+  if #before3 == 3 and before3 == after3 and before3:match('^(["\'`])%1%1$') then
+    return OPEN_BLOCK
   end
 
   -- Tag expansion: <tag>|</tag>
@@ -135,6 +145,18 @@ function M.handle_quote(char, can_pair)
   local line = vim.api.nvim_get_current_line()
   local col = vim.api.nvim_win_get_cursor(0)[2]
   local next_char = line:sub(col + 1, col + 1)
+
+  -- Priority 0: third quote of a triple-quote block (""" / ```), when the
+  -- filetype uses them and the two quotes before were not escaped.
+  if
+    require("custom.autoclose.rules").ft_rule("triple", char)
+    and col >= 2
+    and line:sub(col - 1, col) == char .. char
+    and (col < 3 or line:sub(col - 2, col - 2) ~= "\\")
+    and next_char ~= char
+  then
+    return char .. char:rep(3) .. M.LEFT:rep(3)
+  end
 
   -- Priority 1: Skip over existing closing quote
   if next_char == char then

@@ -7,8 +7,9 @@ vim.cmd("enew")
 vim.api.nvim_exec_autocmds("InsertEnter", {})
 vim.wait(200)
 
+-- Pairing maps are buffer-local (attached where pairing applies).
 local found = {}
-for _, map in ipairs(vim.api.nvim_get_keymap("i")) do
+for _, map in ipairs(vim.api.nvim_buf_get_keymap(0, "i")) do
   if map.lhs == '"' or map.lhs == "'" then
     found[map.lhs] = map.callback
   end

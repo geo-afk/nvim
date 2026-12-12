@@ -21,6 +21,10 @@ M.config = {
   ---Skip the picker and apply immediately when only one action exists.
   auto_apply_single = false,
 
+  ---Client names whose actions are left out of the menu (e.g. spelling
+  ---servers such as "typos_lsp" or "codebook").
+  ignore_clients = {},
+
   picker = {
     ---Maximum picker width as a fraction of &columns.
     max_width_pct = 0.50,
@@ -134,7 +138,7 @@ function M.open(opts)
       open_preview = open_preview,
       config = M.config,
     })
-  end)
+  end, { ignore_clients = M.config.ignore_clients })
 end
 
 ---Reset the internal is_open guard in case an unhandled error left it stuck.

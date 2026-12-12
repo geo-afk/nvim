@@ -147,7 +147,8 @@ end
 ---@param range? lsp.Range
 ---@param visual_marks? {[1]: integer[], [2]: integer[]}
 ---@return lsp.CodeActionParams
-local function build_params(client, bufnr, winid, range, visual_marks)
+local function build_params(client, bufnr, winid, range, visual_marks, opts)
+  opts = opts or {}
   ---@type lsp.CodeActionParams
   local params
 
@@ -163,10 +164,12 @@ local function build_params(client, bufnr, winid, range, visual_marks)
   end
   params.position = nil
 
+  local kinds = vim.lsp.protocol.CodeActionTriggerKind
   return vim.tbl_extend("force", params, {
     context = {
       diagnostics = diagnostics_for_range(bufnr, params.range, client),
-      triggerKind = vim.lsp.protocol.CodeActionTriggerKind.Invoked,
+      only = opts.only,
+      triggerKind = opts.trigger_kind == "automatic" and kinds.Automatic or kinds.Invoked,
     },
   })
 end
@@ -289,41 +292,69 @@ function M.resolve_for_preview(item, callback)
 end
 
 -- ── Request ──────────────────────────────────────────────────────────────────
+--
+-- Shared by the code-action menu and the lightbulb.  Each client gets its own
+-- params (own position encoding, own diagnostics); replies are aggregated and
+-- `callback` runs once, after every client answered or the timeout.
 
----Asynchronously fetch code actions from all attached LSP clients.
+---@class CodeActionRequestOpts
+---@field only? string[]              context.only (e.g. { "quickfix" })
+---@field ignore_clients? string[]    client names to skip
+---@field silent? boolean             no "no clients" notification
+---@field trigger_kind? "invoked"|"automatic"
+
+---Fetch code actions from the attached clients.
 ---@param bufnr        integer
 ---@param winid        integer
 ---@param range?       lsp.Range
 ---@param visual_marks? {[1]: integer[], [2]: integer[]}
 ---@param timeout_ms?  integer   default 1500
----@param callback     fun(items: {action: lsp.CodeAction, client: vim.lsp.Client}[])
-function M.request(bufnr, winid, range, visual_marks, timeout_ms, callback)
+---@param callback     fun(items: {action: lsp.CodeAction, client: vim.lsp.Client, bufnr: integer}[])
+---@param opts?        CodeActionRequestOpts
+---@return fun() cancel  stops waiting and cancels in-flight requests (callback not called)
+function M.request(bufnr, winid, range, visual_marks, timeout_ms, callback, opts)
+  opts = opts or {}
+  local ignored = {}
+  for _, name in ipairs(opts.ignore_clients or {}) do
+    ignored[name] = true
+  end
+
   local clients = vim.tbl_filter(function(client)
-    return client:supports_method("textDocument/codeAction", bufnr)
+    return not ignored[client.name] and client:supports_method("textDocument/codeAction", bufnr)
   end, vim.lsp.get_clients({ bufnr = bufnr }))
 
   if vim.tbl_isempty(clients) then
-    vim.notify("No LSP clients support code actions", vim.log.levels.INFO, { title = "Code Actions" })
+    if not opts.silent then
+      vim.notify("No LSP clients support code actions", vim.log.levels.INFO, { title = "Code Actions" })
+    end
     callback({})
-    return
+    return function() end
   end
 
-  ---@type { action: lsp.CodeAction, client: vim.lsp.Client }[]
+  ---@type { action: lsp.CodeAction, client: vim.lsp.Client, bufnr: integer }[]
   local items = {}
   local errors = {}
   local pending = #clients
   local finished = false
+  local in_flight = {} ---@type { client: vim.lsp.Client, id: integer }[]
   local timer = assert(vim.uv.new_timer())
 
-  local function finish()
+  local function stop()
     if finished then
-      return
+      return false
     end
     finished = true
     timer:stop()
     timer:close()
+    return true
+  end
+
+  local function finish()
+    if not stop() then
+      return
+    end
     vim.schedule(function()
-      if vim.tbl_isempty(items) and #errors > 0 then
+      if vim.tbl_isempty(items) and #errors > 0 and not opts.silent then
         vim.notify(table.concat(errors, "\n"), vim.log.levels.WARN, { title = "Code Actions" })
       end
       callback(items)
@@ -333,14 +364,12 @@ function M.request(bufnr, winid, range, visual_marks, timeout_ms, callback)
   timer:start(timeout_ms or 1500, 0, finish)
 
   for _, client in ipairs(clients) do
-    local params = build_params(client, bufnr, winid, range, visual_marks)
-
-    client:request("textDocument/codeAction", params, function(err, result)
+    local params = build_params(client, bufnr, winid, range, visual_marks, opts)
+    local ok, id = client:request("textDocument/codeAction", params, function(err, result)
       if finished then
         return
       end
       pending = pending - 1
-
       if err then
         errors[#errors + 1] = string.format("[%s] %s", client.name, tostring(err.message or err))
       elseif result then
@@ -348,11 +377,26 @@ function M.request(bufnr, winid, range, visual_marks, timeout_ms, callback)
           items[#items + 1] = { action = action, client = client, bufnr = bufnr }
         end
       end
-
       if pending == 0 then
         finish()
       end
     end, bufnr)
+    if ok and id then
+      in_flight[#in_flight + 1] = { client = client, id = id }
+    else
+      pending = pending - 1
+    end
+  end
+  if pending == 0 then
+    finish()
+  end
+
+  return function()
+    if stop() then
+      for _, r in ipairs(in_flight) do
+        pcall(r.client.cancel_request, r.client, r.id)
+      end
+    end
   end
 end
 

@@ -64,6 +64,16 @@ local function inside_open_quote(before, quote)
   return count % 2 == 1
 end
 
+---Is `char` listed for the current filetype in filetype_rules[kind]?
+---@param kind "no_pair"|"triple"
+---@param char string
+---@return boolean
+function M.ft_rule(kind, char)
+  local rules = (config.get("filetype_rules") or {})[kind] or {}
+  local fts = rules[char]
+  return fts ~= nil and vim.tbl_contains(fts, vim.bo.filetype)
+end
+
 ---Pairing only applies to file buffers: never to prompts, pickers, the
 ---explorer (including its edit mode) or terminals.
 ---@param bufnr? integer
@@ -91,6 +101,11 @@ end
 function M.can_close(open, close)
   -- 1. Enabled for this buffer (global toggle, buftype, filetype)
   if not M.buffer_enabled() then
+    return false
+  end
+
+  -- 2. Per-filetype exclusions
+  if M.ft_rule("no_pair", open) then
     return false
   end
 
