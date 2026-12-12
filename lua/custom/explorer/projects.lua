@@ -1,15 +1,15 @@
 -- custom/explorer/projects.lua
--- Floating project switcher with live fuzzy-filter.
+-- Project switcher, built on picker.lua.
 --
--- Layout (inside the floating window):
+--   ╭ Projects ────────────────────────────────╮
+--   │  nv▏                           3 / 12   │
+--   ├──────────────────────────────────────────┤
+--   │ 󰊢 󰐃 nvim             ~/AppData/Local/nvim │  pinned, git
+--   │ 󰊢   api              ~/dev/api · 2h ago   │  recent
+--   ╰──── ⏎ open · <C-p> pin · <C-x> forget ────╯
 --
---   ╭──────────────── 󰉋 Projects ─────────────────╮
---   │  󰉋  jump to project…                         │  ← row 0  (search bar)
---   │  ──────────────────────────────────────────── │  ← virt_line separator
---   │  ► 󰊢 my-project      ~/dev/my-project        │  ← items start at row 1
---   │    󰊢 another-app     ~/dev/another-app        │
---   │    󰉋 plain-dir       ~/plain-dir              │
---   ╰────────────────────────────────────────────── ╯
+-- Sources: pinned (config.projects.dirs + store), recent (store) and folders
+-- found one level under config.projects.roots.
 
 local S = require("custom.explorer.state")
 local cfg = require("custom.explorer.config")
@@ -20,24 +20,9 @@ local uv = vim.uv
 
 local M = {}
 
--- ── Module-local window state ─────────────────────────────────────────────
+local EMPTY_GUIDE = "No projects yet. Pin one with P in the explorer, or set projects.dirs / projects.roots."
 
-local P = {
-  buf = nil, -- scratch buffer
-  win = nil, -- floating window
-  projects = {}, -- full list  { path, name, is_git, pinned, recent, discovered, visited }
-  filtered = {}, -- filtered subset
-  filter = "", -- current filter string
-  cursor = 1, -- 1-based index into P.filtered (the "selected" item)
-}
-
-local _ns = api.nvim_create_namespace("explorer_projects")
-
--- Mirror render.lua constants so the search bar looks identical
-local ICON_PREFIX = "     " -- 5 spaces (same width as the icon overlay)
-local SEARCH_ICON = " 󰉋  " -- project-folder icon, 5-col overlay
-local PLACEHOLDER = "jump to project…"
-local EMPTY_GUIDE = "Add config.projects.dirs or config.projects.roots to populate this picker."
+local current -- the open picker, if any
 
 local function fmt_relative_time(ts)
   if not ts or ts == 0 then
@@ -55,17 +40,6 @@ local function fmt_relative_time(ts)
   else
     return os.date("%b %d", ts)
   end
-end
-
-local function paste_from_clipboard()
-  local text = fn.getreg("+")
-  if text == nil or text == "" then
-    text = fn.getreg("*")
-  end
-  if text == nil or text == "" then
-    return
-  end
-  api.nvim_paste(text, true, -1)
 end
 
 local SOURCE_PRIORITY = {
@@ -88,6 +62,10 @@ local function project_source_label(p)
 end
 
 local function ensure_project(out, seen, path, source, metadata)
+  -- The store keeps OS-native paths ("C:\\x\\proj\\"); the explorer uses
+  -- "/" without a trailing slash.  Normalise so names, de-duplication and
+  -- the "current" marker (p.path == S.root) all work.
+  path = require("custom.explorer.tree").norm(fn.fnamemodify(path, ":p"))
   local item = seen[path]
   if item then
     if source == "pinned" then
@@ -103,7 +81,7 @@ local function ensure_project(out, seen, path, source, metadata)
 
   item = {
     path = path,
-    name = fn.fnamemodify(path, ":t"),
+    name = vim.fs.basename(path),
     is_git = false,
     pinned = source == "pinned",
     recent = source == "recent",
@@ -332,528 +310,124 @@ local function collect_projects(on_done)
   end
 end
 
--- ── Filtering ─────────────────────────────────────────────────────────────
+-- ── Picker ────────────────────────────────────────────────────────────────
 
-local function apply_filter()
-  local f = P.filter
-  P.filtered = {}
-  for _, p in ipairs(P.projects) do
-    local ok, score = match_project(p, f)
+local function to_item(p)
+  local hint = fn.fnamemodify(p.path, ":~")
+  local when = fmt_relative_time(p.visited)
+  if p.path == S.root then
+    hint = hint .. " · current"
+  elseif when ~= "" then
+    hint = hint .. " · " .. when
+  end
+  return {
+    text = p.name,
+    icon = (p.is_git and "󰊢" or "󰉋") .. (p.pinned and " 󰐃" or "  "),
+    icon_hl = p.pinned and "ExplorerActiveFile" or (p.is_git and "ExplorerGitAdded" or "ExplorerIconDir"),
+    hl = p.missing and "ExplorerEmpty" or (p.path == S.root and "ExplorerFileAccent" or "ExplorerDirectory"),
+    hint = hint,
+    hint_hl = "Comment",
+    project = p,
+  }
+end
+
+---Project ranking (name, path, pinned/recent/current boosts) from
+---match_project; best first, then the usual source order.
+local function filter(items, query)
+  if query == "" then
+    return items, {}
+  end
+  local scored = {}
+  for _, item in ipairs(items) do
+    local ok, score = match_project(item.project, query)
     if ok then
-      p._match_score = score
-      P.filtered[#P.filtered + 1] = p
+      item._score = score
+      scored[#scored + 1] = item
     end
   end
-  table.sort(P.filtered, function(a, b)
-    if (a._match_score or 0) ~= (b._match_score or 0) then
-      return (a._match_score or 0) > (b._match_score or 0)
+  table.sort(scored, function(a, b)
+    if a._score ~= b._score then
+      return a._score > b._score
     end
-    return compare_projects(a, b)
+    return compare_projects(a.project, b.project)
   end)
-  P.cursor = math.max(1, math.min(P.cursor, math.max(1, #P.filtered)))
+  return scored, {}
 end
 
--- ── Paint ─────────────────────────────────────────────────────────────────
-
-local function win_width()
-  if P.win and api.nvim_win_is_valid(P.win) then
-    return api.nvim_win_get_width(P.win)
-  end
-  return 60
-end
-
---- Redraw search-bar extmarks on row 0.  Does NOT rewrite buffer text.
-local function paint_header()
-  local buf = P.buf
-  if not (buf and api.nvim_buf_is_valid(buf)) then
-    return
-  end
-  api.nvim_buf_clear_namespace(buf, _ns, 0, 1) -- row 0 only
-
-  local w = win_width()
-
-  -- Background wash
-  pcall(require("custom.ui.render").set_extmark, buf, _ns, 0, 0, {
-    end_col = -1,
-    hl_group = "ExplorerSearchBgActive",
-    hl_eol = true,
-    priority = 5,
-  })
-  -- Icon overlay (covers ICON_PREFIX with a Nerd Font glyph)
-  pcall(require("custom.ui.render").set_extmark, buf, _ns, 0, 0, {
-    virt_text = { { SEARCH_ICON, "ExplorerSearchIconActive" } },
-    virt_text_pos = "overlay",
-    priority = 100,
-  })
-  -- Placeholder shown when filter is empty
-  if P.filter == "" then
-    pcall(require("custom.ui.render").set_extmark, buf, _ns, 0, #ICON_PREFIX, {
-      virt_text = { { PLACEHOLDER, "ExplorerSearchPlaceholder" } },
-      virt_text_pos = "overlay",
-      priority = 50,
-    })
-  end
-  -- Match-count badge (right-aligned, only when filter is active)
-  if P.filter ~= "" then
-    local n = #P.filtered
-    local label = n == 0 and " no matches " or (" " .. n .. (n == 1 and " match " or " matches "))
-    pcall(require("custom.ui.render").set_extmark, buf, _ns, 0, 0, {
-      virt_text = { { label, "ExplorerSearchCount" } },
-      virt_text_pos = "right_align",
-      priority = 70,
-    })
-  end
-  -- Separator virt_line below the search bar
-  pcall(require("custom.ui.render").set_extmark, buf, _ns, 0, 0, {
-    virt_lines = { { { ("─"):rep(w), "ExplorerSearchBorderActive" } } },
-    priority = 100,
-  })
-end
-
---- Rewrite item lines (rows 1+) and their extmarks.
---- Safe to call while in insert mode on row 0 — does NOT touch line 1.
-local function paint_items()
-  local buf = P.buf
-  if not (buf and api.nvim_buf_is_valid(buf)) then
-    return
-  end
-
-  local lines = {}
-  local marks = {}
-  local w = win_width()
-
-  if #P.projects == 0 then
-    lines[1] = "   No projects discovered yet."
-    lines[2] = "   " .. EMPTY_GUIDE
-    marks[#marks + 1] = { kind = "hl", row = 1, cs = 3, ce = -1, hl = "Comment", eol = false, pri = 20 }
-  elseif #P.filtered == 0 then
-    lines[1] = '   No matches for "' .. P.filter .. '".'
-    lines[2] = "   Try part of the project name or path."
-    marks[#marks + 1] = { kind = "hl", row = 1, cs = 3, ce = -1, hl = "Comment", eol = false, pri = 20 }
-  else
-    for idx, p in ipairs(P.filtered) do
-      local is_cur = (idx == P.cursor)
-      local icon = p.is_git and "󰊢 " or "󰉋 "
-      local pin_icon = p.pinned and "󰐃 " or "  "
-
-      local line = "   " .. icon .. pin_icon .. p.name
-      lines[#lines + 1] = line
-
-      local row = idx
-      local ico_s = 3
-      local ico_e = ico_s + #icon
-      local pin_s = ico_e
-      local pin_e = pin_s + #pin_icon
-      local name_s = pin_e
-      local name_e = name_s + #p.name
-
-      if is_cur then
-        marks[#marks + 1] = { kind = "hl", row = row, cs = 0, ce = -1, hl = "ExplorerCursorLine", eol = true, pri = 10 }
-        marks[#marks + 1] = { kind = "vt", row = row, col = 0, vt = { { "► ", "ExplorerDirectory" } }, pri = 30 }
-      end
-
-      -- Main Icon
-      marks[#marks + 1] = {
-        kind = "hl",
-        row = row,
-        cs = ico_s,
-        ce = ico_e,
-        hl = p.is_git and "ExplorerGitAdded" or "ExplorerDirectory",
-        pri = 20,
-      }
-      -- Pin Icon
-      if p.pinned then
-        marks[#marks + 1] = {
-          kind = "hl",
-          row = row,
-          cs = pin_s,
-          ce = pin_e,
-          hl = "ExplorerSearchActiveText",
-          pri = 20,
-        }
-      end
-      -- Project Name
-      marks[#marks + 1] = {
-        kind = "hl",
-        row = row,
-        cs = name_s,
-        ce = name_e,
-        hl = is_cur and "ExplorerDirectory" or "Normal",
-        pri = 20,
-      }
-
-      -- Metadata (Right aligned)
-      local vtext = {}
-      local label = project_source_label(p)
-      local badge = " [" .. label .. "] "
-      vtext[#vtext + 1] = { badge, p.path == S.root and "ExplorerDirectory" or "ExplorerSearchCount" }
-
-      if p.visited and p.visited > 0 then
-        vtext[#vtext + 1] = { " " .. fmt_relative_time(p.visited) .. " ", "Comment" }
-      end
-
-      local short_path = fn.fnamemodify(p.path, ":~")
-      if p.missing then
-        vtext[#vtext + 1] = { " [missing] ", "ExplorerGitDeleted" }
-      end
-      vtext[#vtext + 1] = { " " .. short_path, "Comment" }
-
-      marks[#marks + 1] = {
-        kind = "vt",
-        row = row,
-        col = 0,
-        vt = vtext,
-        pos = "right_align",
-        priority = 20,
-      }
-    end
-  end
-
-  -- Rewrite only rows 1+ (the search bar on row 0 is left alone)
-  api.nvim_buf_set_lines(buf, 1, -1, false, lines)
-  api.nvim_buf_clear_namespace(buf, _ns, 1, -1)
-
-  for _, m in ipairs(marks) do
-    if m.kind == "vt" then
-      pcall(require("custom.ui.render").set_extmark, buf, _ns, m.row, m.col, {
-        virt_text = m.vt,
-        virt_text_pos = m.pos or "overlay",
-        priority = m.priority or m.pri,
-      })
-    elseif m.ce == -1 then
-      pcall(require("custom.ui.render").set_extmark, buf, _ns, m.row, m.cs, {
-        end_col = -1,
-        hl_group = m.hl,
-        hl_eol = m.eol,
-        priority = m.pri,
-      })
-    else
-      pcall(require("custom.ui.render").set_extmark, buf, _ns, m.row, m.cs, {
-        end_col = m.ce,
-        hl_group = m.hl,
-        priority = m.pri,
-      })
-    end
-  end
-end
-
-local function paint_all()
-  paint_header()
-  paint_items()
-end
-
-local function refresh_projects()
-  collect_projects(vim.schedule_wrap(function(projects)
-    if not (P.buf and api.nvim_buf_is_valid(P.buf)) then
+local function load(picker)
+  collect_projects(function(list)
+    if picker.closed then
       return
     end
-    P.projects = projects
-    apply_filter()
-    paint_all()
-    if P.win and api.nvim_win_is_valid(P.win) and api.nvim_get_mode().mode:sub(1, 1) == "i" then
-      pcall(api.nvim_win_set_cursor, P.win, { 1, #ICON_PREFIX + #P.filter })
+    local items = {}
+    for _, p in ipairs(list) do
+      items[#items + 1] = to_item(p)
     end
-  end))
-end
-
--- ── Selection ─────────────────────────────────────────────────────────────
-
-local function move_cursor(delta)
-  if #P.filtered == 0 then
-    return
-  end
-  P.cursor = math.max(1, math.min(#P.filtered, P.cursor + delta))
-  paint_items()
-  -- Keep the physical cursor on row 0 (the search bar) while typing
-  if P.win and api.nvim_win_is_valid(P.win) then
-    if api.nvim_get_mode().mode:sub(1, 1) == "i" then
-      pcall(api.nvim_win_set_cursor, P.win, { 1, #ICON_PREFIX + #P.filter })
-    end
-  end
-end
-
-local function open_selected()
-  local p = P.filtered[P.cursor]
-  M.close()
-  if not p then
-    return
-  end
-
-  store.push_recent(fn.getcwd())
-
-  vim.schedule(function()
-    pcall(api.nvim_set_current_dir, p.path)
-    require("custom.explorer").open({ root = p.path })
+    picker:set_items(items)
   end)
 end
 
-local function current_project()
-  return P.filtered[P.cursor]
-end
-
-local function toggle_pin_selected()
-  local p = current_project()
-  if not p then
-    return
-  end
-  local pinned = store.toggle_pinned(p.path)
-  vim.notify(
-    pinned and ("[explorer] pinned project: " .. fn.fnamemodify(p.path, ":~"))
-      or ("[explorer] unpinned project: " .. fn.fnamemodify(p.path, ":~")),
-    vim.log.levels.INFO
-  )
-  refresh_projects()
-end
-
-local function remove_selected()
-  local p = current_project()
-  if not p then
-    return
-  end
-  store.remove(p.path)
-  vim.notify("[explorer] removed project entry: " .. fn.fnamemodify(p.path, ":~"), vim.log.levels.INFO)
-  refresh_projects()
-end
-
--- ── Open / close ──────────────────────────────────────────────────────────
-
 function M.close()
-  if api.nvim_get_mode().mode:sub(1, 1) == "i" then
-    vim.cmd("stopinsert")
+  if current then
+    local p = current
+    current = nil
+    p:close()
   end
-  if P.win and api.nvim_win_is_valid(P.win) then
-    pcall(api.nvim_win_close, P.win, true)
-  end
-  if P.buf and api.nvim_buf_is_valid(P.buf) then
-    pcall(api.nvim_buf_delete, P.buf, { force = true })
-  end
-  P.win = nil
-  P.buf = nil
-  P.filter = ""
-  P.cursor = 1
-  P.projects = {}
-  P.filtered = {}
 end
 
 function M.open()
-  -- Focus the window if it's already open
-  if P.win and api.nvim_win_is_valid(P.win) then
-    api.nvim_set_current_win(P.win)
+  if current and not current.closed and api.nvim_win_is_valid(current.prompt_win) then
+    api.nvim_set_current_win(current.prompt_win)
     return
   end
 
-  require("custom.explorer.highlights").ensure()
-
-  -- ── Buffer ──────────────────────────────────────────────────────────
-  local buf = require("custom.ui.buffer").create_raw(false, true)
-  P.buf = buf
-  P.filter = ""
-  P.cursor = 1
-
-  vim.bo[buf].buftype = "nofile"
-  vim.bo[buf].bufhidden = "wipe"
-  vim.bo[buf].buflisted = false
-  vim.bo[buf].filetype = "explorer_projects"
-  -- Stay permanently modifiable — it's wiped on close anyway.
-  vim.bo[buf].modifiable = true
-  vim.bo[buf].omnifunc = ""
-  vim.bo[buf].completefunc = ""
-  vim.b[buf].cmp_enabled = false
-  vim.b[buf].blink_cmp_enabled = false
-  vim.b[buf].completion_enabled = false
-  vim.b[buf].completion = false
-
-  -- Initial placeholder line
-  api.nvim_buf_set_lines(buf, 0, -1, false, { ICON_PREFIX })
-
-  -- ── Floating window (centred) ────────────────────────────────────────
-  local editor = api.nvim_list_uis()[1]
-  local editor_width = editor and editor.width or vim.o.columns
-  local editor_height = editor and editor.height or vim.o.lines
-  local width = math.min(84, editor_width - 8)
-  local height = math.min(26, editor_height - 6)
-  local row = math.floor((editor_height - height) / 2)
-  local col = math.floor((editor_width - width) / 2)
-
-  local win = require("custom.ui.window").open_raw(buf, true, {
-    relative = "editor",
-    width = width,
-    height = height,
-    row = row,
-    col = col,
-    style = "minimal",
-    border = "rounded",
-    title = " 󰉋 Projects ",
-    title_pos = "center",
-    footer = " <Enter> open   P pin   D forget   <Esc> close ",
-    footer_pos = "center",
-  })
-  P.win = win
-
-  vim.wo[win].cursorline = false
-  vim.wo[win].wrap = false
-  vim.wo[win].number = false
-  vim.wo[win].relativenumber = false
-  vim.wo[win].signcolumn = "no"
-  vim.wo[win].winhl = table.concat({
-    "Normal:ExplorerNormal",
-    "FloatBorder:ExplorerPopupBorder",
-    "FloatTitle:ExplorerPopupTitle",
-    "FloatFooter:ExplorerPopupFooter",
-  }, ",")
-
-  -- ── Autocmds ────────────────────────────────────────────────────────
-  local projects_group = api.nvim_create_augroup("ExplorerProjects_" .. buf, { clear = true })
-
-  -- Prevent cursor from straying below row 0 while in insert mode
-  api.nvim_create_autocmd("CursorMovedI", {
-    group = projects_group,
-    buffer = buf,
-    callback = function()
-      if not (P.win and api.nvim_win_is_valid(P.win)) then
-        return
-      end
-      if api.nvim_win_get_cursor(P.win)[1] ~= 1 then
-        pcall(api.nvim_win_set_cursor, P.win, { 1, #ICON_PREFIX + #P.filter })
+  local pin_key = cfg.get().keymaps.projects_toggle_pin or "<C-p>"
+  local picker
+  picker = require("custom.explorer.picker").open({
+    title = " Projects ",
+    footer = (" ⏎ open · %s pin · <C-x> forget · Esc "):format(pin_key),
+    placeholder = "jump to project…",
+    empty_text = EMPTY_GUIDE,
+    items = {},
+    filter = filter,
+    on_select = function(item)
+      local p = item.project
+      M.close()
+      store.push_recent(fn.getcwd())
+      vim.schedule(function()
+        pcall(api.nvim_set_current_dir, p.path)
+        require("custom.explorer").open({ root = p.path })
+      end)
+    end,
+    keys = {
+      [pin_key] = function(item, p)
+        if not item then
+          return
+        end
+        local pinned = store.toggle_pinned(item.project.path)
+        vim.notify(
+          ("[explorer] %s project: %s"):format(pinned and "pinned" or "unpinned", fn.fnamemodify(item.project.path, ":~")),
+          vim.log.levels.INFO
+        )
+        load(p)
+      end,
+      ["<C-x>"] = function(item, p)
+        if not item then
+          return
+        end
+        store.remove(item.project.path)
+        vim.notify("[explorer] removed project entry: " .. fn.fnamemodify(item.project.path, ":~"), vim.log.levels.INFO)
+        load(p)
+      end,
+    },
+    on_close = function(p)
+      if current == p then
+        current = nil
       end
     end,
   })
-
-  -- Live-filter: rebuild on every keystroke
-  api.nvim_create_autocmd("TextChangedI", {
-    group = projects_group,
-    buffer = buf,
-    callback = function()
-      if not (P.win and api.nvim_win_is_valid(P.win)) then
-        return
-      end
-      if api.nvim_win_get_cursor(P.win)[1] ~= 1 then
-        return
-      end
-
-      local raw = api.nvim_buf_get_lines(buf, 0, 1, false)[1] or ""
-      local text
-      if raw:sub(1, #ICON_PREFIX) == ICON_PREFIX then
-        text = raw:sub(#ICON_PREFIX + 1)
-      else
-        -- Prefix was damaged — silently restore it
-        text = ""
-        api.nvim_buf_set_lines(buf, 0, 1, false, { ICON_PREFIX })
-        pcall(api.nvim_win_set_cursor, P.win, { 1, #ICON_PREFIX })
-      end
-
-      P.filter = text
-      P.cursor = 1
-      apply_filter()
-      paint_items()
-      paint_header()
-    end,
-  })
-
-  -- Cleanup when the window is closed by any means
-  api.nvim_create_autocmd("WinClosed", {
-    group = projects_group,
-    pattern = tostring(win),
-    once = true,
-    callback = function()
-      P.win = nil
-      P.buf = nil
-    end,
-  })
-
-  -- ── Keymaps ─────────────────────────────────────────────────────────
-
-  local bopts = { buffer = buf, silent = true, noremap = true }
-
-  -- Navigation (insert + normal)
-  vim.keymap.set({ "i", "n" }, "<C-j>", function()
-    move_cursor(1)
-  end, bopts)
-  vim.keymap.set({ "i", "n" }, "<C-k>", function()
-    move_cursor(-1)
-  end, bopts)
-  vim.keymap.set({ "i", "n" }, "<Down>", function()
-    move_cursor(1)
-  end, bopts)
-  vim.keymap.set({ "i", "n" }, "<Up>", function()
-    move_cursor(-1)
-  end, bopts)
-  vim.keymap.set({ "i", "n" }, "<C-d>", function()
-    move_cursor(5)
-  end, bopts)
-
-  -- <C-u> in insert → wipe filter; in normal → scroll up 5
-  vim.keymap.set("i", "<C-u>", function()
-    P.filter = ""
-    P.cursor = 1
-    apply_filter()
-    api.nvim_buf_set_lines(buf, 0, 1, false, { ICON_PREFIX })
-    pcall(api.nvim_win_set_cursor, P.win, { 1, #ICON_PREFIX })
-    paint_items()
-    paint_header()
-  end, bopts)
-  vim.keymap.set("n", "<C-u>", function()
-    move_cursor(-5)
-  end, bopts)
-
-  -- Confirm
-  vim.keymap.set({ "i", "n" }, "<CR>", open_selected, bopts)
-  vim.keymap.set({ "i", "n" }, "P", toggle_pin_selected, bopts)
-  vim.keymap.set({ "i", "n" }, "D", remove_selected, bopts)
-
-  -- Close
-  vim.keymap.set({ "i", "n" }, "<Esc>", M.close, bopts)
-  vim.keymap.set("n", "q", M.close, bopts)
-
-  -- <BS>: block deletion into the icon prefix zone
-  vim.keymap.set("i", "<BS>", function()
-    if not (P.win and api.nvim_win_is_valid(P.win)) then
-      return "<BS>"
-    end
-    return api.nvim_win_get_cursor(P.win)[2] <= #ICON_PREFIX and "" or "<BS>"
-  end, { buffer = buf, silent = true, noremap = true, expr = true })
-
-  -- <Home> / <C-a>: jump to start of filter text (not col 0)
-  local function to_filter_start()
-    if P.win and api.nvim_win_is_valid(P.win) then
-      pcall(api.nvim_win_set_cursor, P.win, { 1, #ICON_PREFIX })
-    end
-  end
-  vim.keymap.set("i", "<Home>", to_filter_start, bopts)
-  vim.keymap.set("i", "<C-a>", to_filter_start, bopts)
-  vim.keymap.set("i", "<C-v>", paste_from_clipboard, bopts)
-  vim.keymap.set("i", "<S-Insert>", paste_from_clipboard, bopts)
-
-  -- Block completion popups
-  for _, k in ipairs({
-    "<Tab>",
-    "<S-Tab>",
-    "<C-n>",
-    "<C-p>",
-    "<C-y>",
-    "<C-e>",
-    "<C-x><C-o>",
-    "<C-x><C-n>",
-    "<C-x><C-f>",
-    "<C-x><C-l>",
-  }) do
-    vim.keymap.set("i", k, "<Nop>", bopts)
-  end
-
-  paint_all()
-  pcall(api.nvim_win_set_cursor, P.win, { 1, #ICON_PREFIX })
-  vim.cmd("startinsert!")
-
-  -- ── Load projects in the background ─────────────────────────────────
-  collect_projects(vim.schedule_wrap(function(projects)
-    if not (P.buf and api.nvim_buf_is_valid(buf)) then
-      return
-    end
-    P.projects = projects
-    apply_filter()
-    paint_all()
-    pcall(api.nvim_win_set_cursor, P.win, { 1, #ICON_PREFIX })
-  end))
+  current = picker
+  load(picker)
 end
 
 return M

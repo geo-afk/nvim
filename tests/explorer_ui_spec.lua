@@ -224,6 +224,39 @@ local function run()
   vim.api.nvim_win_close(0, true)
   vim.api.nvim_set_current_win(S.win)
 
+  -- ── Preview beside the sidebar ─────────────────────────────────────────
+  local preview = require("custom.explorer.preview")
+  for i, item in ipairs(S.items) do
+    if item.name == "alpha.txt" then
+      vim.api.nvim_win_set_cursor(S.win, { i, 0 })
+    end
+  end
+  preview.toggle()
+  assert_ok(preview.is_open(), "preview should open")
+  local preview_win
+  for _, w in ipairs(vim.api.nvim_list_wins()) do
+    local c = vim.api.nvim_win_get_config(w)
+    if c.relative == "win" and c.win == S.win and c.focusable == false then
+      preview_win = w
+    end
+  end
+  assert_ok(preview_win, "preview should be a float attached to the sidebar")
+  assert_eq(vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(preview_win), 0, 1, false)[1], "alpha", "preview should show the file")
+  assert_eq(vim.api.nvim_get_current_win(), S.win, "preview must not take focus")
+  preview.toggle()
+  assert_ok(not preview.is_open(), "preview should toggle off")
+
+  -- ── Project switcher on the shared picker ──────────────────────────────
+  local projects = require("custom.explorer.projects")
+  projects.open()
+  wait_for("project picker should focus its prompt", function()
+    return vim.bo[vim.api.nvim_get_current_buf()].filetype == "explorer_picker_prompt"
+  end)
+  projects.close()
+  wait_for("closing the project picker should restore the explorer", function()
+    return vim.api.nvim_get_current_win() == S.win
+  end)
+
   -- ── Move picker round trip ─────────────────────────────────────────────
   vim.api.nvim_win_set_cursor(S.win, { search_ui.line_for_item(1), 0 })
   actions.move()

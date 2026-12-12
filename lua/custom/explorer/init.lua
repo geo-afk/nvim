@@ -536,6 +536,7 @@ function M.close(opts)
   end
 
   search.close()
+  require("custom.explorer.preview").close()
   watch_stop()
   if S.win and api.nvim_win_is_valid(S.win) then
     local w = S.win
@@ -842,6 +843,7 @@ function M.setup(opts)
       local closed = tonumber(ev.match)
       if closed == S.win then
         S.win = nil
+        require("custom.explorer.preview").close()
         watch_stop()
         search.close()
         search_ui.close()

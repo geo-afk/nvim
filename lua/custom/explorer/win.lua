@@ -290,6 +290,14 @@ function M.keymap_spec()
     },
     { section = "View", key = "refresh", desc = "Refresh tree and git", run = A.refresh },
     { section = "Info", key = "copy_path", desc = "Copy path…", run = A.copy_path },
+    {
+      section = "Info",
+      key = "preview",
+      desc = "Toggle preview",
+      run = function()
+        require("custom.explorer.preview").toggle()
+      end,
+    },
     { section = "Info", key = "file_info", desc = "File info", run = A.file_info },
     { section = "Info", key = "help", desc = "This help", run = A.show_help },
     {

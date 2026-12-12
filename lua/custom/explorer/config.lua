@@ -119,6 +119,7 @@ M.defaults = {
     add_project = "P",
     copy_path = "y",
     file_info = "i",
+    preview = "p",
     mark = "M",
     collapse_all = "W",
     expand_all = "E",
