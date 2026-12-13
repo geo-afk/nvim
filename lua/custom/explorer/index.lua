@@ -96,6 +96,17 @@ function M.get(root, show_hidden, cb)
   end
 end
 
+---Size of the already-cached list for `root`, or nil when nothing has been
+---indexed yet.  Synchronous and allocation-free: the search field paints on
+---every keystroke and must never trigger a scan just to show a total.
+---@param root string normalised absolute root
+---@param show_hidden boolean
+---@return integer?
+function M.cached_count(root, show_hidden)
+  local entry = cache[key(root, show_hidden)]
+  return entry and entry.files and #entry.files or nil
+end
+
 ---Drop cached lists for `root` (or everything when nil), including lists of
 ---roots nested inside it or containing it.
 ---@param root string?

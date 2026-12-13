@@ -167,8 +167,25 @@ local function run()
   local prompt_config = vim.api.nvim_win_get_config(S.search_win)
   assert_eq(prompt_config.relative, "win", "prompt should be anchored to the sidebar")
   assert_eq(prompt_config.win, S.win, "prompt should be anchored to the sidebar window")
-  assert_eq(prompt_config.width, vim.api.nvim_win_get_width(S.win), "prompt should span the sidebar")
-  assert_eq(prompt_config.row, vim.api.nvim_win_get_height(S.win) - 1, "prompt should sit on the last row")
+  -- The field is framed (config `search_border`), and row/col address a
+  -- float's CONTENT, so a boxed prompt is inset by one column and leaves a
+  -- row for the bottom border. Assert the invariant that holds for every
+  -- border style rather than the numbers of one of them: the prompt plus its
+  -- frame exactly covers the bottom of the sidebar, without spilling out.
+  local explorer_layout = require("custom.explorer.layout")
+  local sidebar_w = vim.api.nvim_win_get_width(S.win)
+  local sidebar_h = vim.api.nvim_win_get_height(S.win)
+  local inset = prompt_config.col
+  assert_ok(inset == 0 or inset == 1, "prompt should be flush or inset by one frame column")
+  assert_eq(prompt_config.width + inset * 2, sidebar_w, "prompt plus its frame should span the sidebar")
+  assert_eq(
+    prompt_config.row + prompt_config.height + inset,
+    sidebar_h,
+    "prompt plus its frame should sit on the sidebar's bottom rows"
+  )
+  local footprint = explorer_layout.footprint()
+  assert_ok(footprint >= prompt_config.height, "footprint should count the frame rows")
+  assert_ok(footprint <= sidebar_h, "the prompt frame must fit inside the sidebar")
   local has_placeholder = false
   for _, ns in pairs(vim.api.nvim_get_namespaces()) do
     for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(S.search_buf, ns, 0, -1, { details = true })) do

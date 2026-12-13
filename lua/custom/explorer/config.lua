@@ -89,7 +89,14 @@ M.defaults = {
   -- Show a match-count badge in the search bar when a filter is active
   search_count = true,
   search_placeholder = "Search files",
+  -- Key hints in the search field's footer.
   search_hint = true,
+  -- Frame around the search field: "rounded" | "sharp" | "top" | "none".
+  -- "rounded"/"sharp" draw a full box (costs 2 sidebar rows while open),
+  -- "top" is a single rule above the field, "none" is the old flat strip.
+  search_border = "rounded",
+  -- Title shown on the search field's top border ("" hides it).
+  search_title = " 󰍉 Search ",
   empty_folder_label = "Empty folder",
   empty_search_label = "No matching files",
   empty_changes_label = "No changes",

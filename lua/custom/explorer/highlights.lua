@@ -127,12 +127,15 @@ M.GROUPS = {
   "ExplorerSearchBorder",
   "ExplorerSearchBorderFilter",
   "ExplorerSearchBorderActive",
+  "ExplorerSearchBorderEmpty",
   "ExplorerSearchTitle",
+  "ExplorerSearchTitleEmpty",
   "ExplorerSearchHint",
   "ExplorerSearchPlaceholder",
   "ExplorerSearchActiveText",
   "ExplorerSearchCount",
   "ExplorerSearchCountActive",
+  "ExplorerSearchCountEmpty",
   "ExplorerSearchCursor",
   "ExplorerSearchMatch",
   -- git
@@ -216,15 +219,20 @@ function M.apply()
   def("ExplorerSearchBgActive", { bg = search_active_bg, fg = normal_fg })
   def("ExplorerSearchIcon", { fg = blend(accent, dim_fg, 0.75), bg = search_bg })
   def("ExplorerSearchIconActive", { fg = accent, bold = true, bg = search_active_bg })
-  def("ExplorerSearchBorder", { fg = blend(dim_fg, sidebar_bg, 0.40) })
-  def("ExplorerSearchBorderFilter", { fg = blend(accent, dim_fg, 0.55) })
-  def("ExplorerSearchBorderActive", { fg = accent })
-  def("ExplorerSearchTitle", { fg = blend(accent, normal_fg, 0.85), bold = true })
-  def("ExplorerSearchHint", { fg = blend(dim_fg, sidebar_bg, 0.55), italic = true })
+  -- The frame sits on the sidebar, not on the tinted input row, so border,
+  -- title and footer all carry the sidebar background.
+  def("ExplorerSearchBorder", { fg = blend(dim_fg, sidebar_bg, 0.40), bg = sidebar_bg })
+  def("ExplorerSearchBorderFilter", { fg = blend(accent, dim_fg, 0.55), bg = sidebar_bg })
+  def("ExplorerSearchBorderActive", { fg = accent, bg = sidebar_bg })
+  def("ExplorerSearchBorderEmpty", { fg = blend(err_fg, sidebar_bg, 0.75), bg = sidebar_bg })
+  def("ExplorerSearchTitle", { fg = blend(accent, normal_fg, 0.85), bg = sidebar_bg, bold = true })
+  def("ExplorerSearchTitleEmpty", { fg = err_fg, bg = sidebar_bg, bold = true })
+  def("ExplorerSearchHint", { fg = blend(dim_fg, sidebar_bg, 0.55), bg = sidebar_bg, italic = true })
   def("ExplorerSearchPlaceholder", { fg = blend(dim_fg, sidebar_bg, 0.45), italic = true })
   def("ExplorerSearchActiveText", { fg = str_fg, bold = true })
   def("ExplorerSearchCount", { fg = blend(accent, dim_fg, 0.6), italic = true })
   def("ExplorerSearchCountActive", { fg = accent, bold = true, bg = search_active_bg })
+  def("ExplorerSearchCountEmpty", { fg = err_fg, bold = true, bg = search_active_bg })
   def("ExplorerSearchCursor", { bg = blend(accent, sidebar_bg, 0.30) })
   def("ExplorerSearchMatch", { fg = accent, bold = true, underline = true })
 

@@ -81,7 +81,11 @@ local function scroll_to_result_cursor()
 
   local first_item_line = search_ui.line_for_item(1)
   local target_line = search_ui.line_for_item(idx)
-  local height = api.nvim_win_get_height(S.win)
+  -- The prompt float overlays the bottom rows of the sidebar, and a framed
+  -- field covers three of them. Those rows cannot show results, so scrolling
+  -- has to treat them as missing or the selected match sits behind the field.
+  local overlay = S.search_active and require("custom.explorer.layout").footprint() or 0
+  local height = math.max(api.nvim_win_get_height(S.win) - overlay, 1)
 
   api.nvim_win_call(S.win, function()
     local view = vim.fn.winsaveview()
