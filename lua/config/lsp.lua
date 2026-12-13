@@ -81,7 +81,8 @@ local function capability_keymaps(client, buf)
     map_if_free(buf, "gd", vim.lsp.buf.definition, opts("LSP: Definition"))
     -- Peeks live under <leader>c so J (join lines), gi and gm keep their
     -- built-in meanings in LSP buffers.
-    vim.keymap.set("n", "<leader>cd", function()
+    -- vim.keymap.set("n", "<leader>cd", function()
+    vim.keymap.set("n", "J", function()
       require("utils.peek").peek_definition()
     end, opts("Peek Definition"))
   end
@@ -316,7 +317,6 @@ function M.setup_lsps()
   end
   table.sort(names)
   vim.lsp.enable(names, true)
-
 end
 -- ── Utility commands ──────────────────────────────────────────────────────────
 local function setup_commands()
