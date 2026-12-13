@@ -56,8 +56,12 @@ end
 M.register({
   name = "float_term",
   detect = function(win, _buf)
-    local ok, floating = pcall(require, "custom.float_term.floating")
-    return ok and floating.find_by_win(win) ~= nil
+    -- package.loaded, not require(): same reasoning as managed_terminal below.
+    -- float_term is lazy-loaded, and if it has never been triggered this window
+    -- cannot be one of its floats, so require()-ing it just to ask would
+    -- force-load it as a side effect of stashing something unrelated.
+    local floating = package.loaded["custom.float_term.floating"]
+    return floating ~= nil and floating.find_by_win(win) ~= nil
   end,
   capture = function(win, _buf)
     local floating = require("custom.float_term.floating")
@@ -196,10 +200,16 @@ M.register({
 })
 
 -- ── quickfix / location list ──────────────────────────────────────────────────
--- The list contents live independently of the window (Vim's qf/loc lists);
--- :copen / :lopen re-attach to the SAME list rather than needing us to carry
--- the buffer, and correctly re-establish the window-scoped loclist link that
--- a plain nvim_win_set_buf would not.
+-- The QUICKFIX list is global: it outlives its window, so :copen re-attaches to
+-- the same list and we deliberately carry no snapshot — re-seeding it would
+-- clobber a newer list (a fresh :grep) built while this item was stashed.
+--
+-- A LOCATION LIST is window-local, so the same trick does not work: once the
+-- loclist window is hidden, ":lopen" runs in whatever window stash left focused
+-- (see actions.lua's find_fallback_window), whose own loclist is empty — that
+-- raises E776 and, because vim.cmd throws, used to escape as a traceback and
+-- wedge the item in the registry forever. So for loclists we snapshot the list
+-- itself and re-seed it on restore.
 M.register({
   name = "quickfix",
   detect = function(_win, buf)
@@ -207,7 +217,16 @@ M.register({
   end,
   capture = function(win)
     local info = vim.fn.getwininfo(win)[1]
-    return { loclist = info ~= nil and info.loclist == 1 }
+    local loclist = info ~= nil and info.loclist == 1
+    local meta = { loclist = loclist }
+    if loclist then
+      -- all = 1 returns read-only keys (size, winid, qfbufnr, …) alongside the
+      -- items; setloclist ignores unsupported keys in `what`, so the whole
+      -- dict can be handed straight back.
+      local ok, list = pcall(vim.fn.getloclist, win, { all = 1 })
+      meta.list = ok and list or nil
+    end
+    return meta
   end,
   label = function(meta)
     return meta.loclist and "Location List" or "Quickfix"
@@ -216,8 +235,17 @@ M.register({
     return (pcall(vim.api.nvim_win_hide, win))
   end,
   restore = function(meta)
-    vim.cmd(meta.loclist and "lopen" or "copen")
-    return true
+    if not meta.loclist then
+      return (pcall(vim.cmd, "copen"))
+    end
+    -- Seed the window we are about to open the list in, then show it. Whatever
+    -- window is current becomes the new owner of the restored list.
+    if meta.list then
+      if not pcall(vim.fn.setloclist, 0, {}, " ", meta.list) then
+        return false
+      end
+    end
+    return (pcall(vim.cmd, "lopen"))
   end,
 })
 
@@ -227,6 +255,46 @@ M.register({
 -- it never touches the buffer, only the window.
 local function is_float(win)
   return vim.api.nvim_win_get_config(win).relative ~= ""
+end
+
+-- Window-LOCAL options worth carrying across a hide. `style = "minimal"` itself
+-- survives in win_config (nvim_win_get_config reports it), but anything set on
+-- the window after it was opened — a plugin's winhighlight, a winbar, winblend —
+-- does not, and the window would come back visibly different.
+local WIN_OPTIONS = {
+  "number",
+  "relativenumber",
+  "cursorline",
+  "cursorcolumn",
+  "foldcolumn",
+  "list",
+  "spell",
+  "signcolumn",
+  "colorcolumn",
+  "statuscolumn",
+  "winblend",
+  "winhighlight",
+  "wrap",
+  "linebreak",
+  "scrolloff",
+  "winbar",
+}
+
+local function capture_win_options(win)
+  local out = {}
+  for _, name in ipairs(WIN_OPTIONS) do
+    local ok, value = pcall(vim.api.nvim_get_option_value, name, { win = win })
+    if ok then
+      out[name] = value
+    end
+  end
+  return out
+end
+
+local function apply_win_options(win, options)
+  for name, value in pairs(options or {}) do
+    pcall(vim.api.nvim_set_option_value, name, value, { win = win })
+  end
 end
 
 M.register({
@@ -244,11 +312,13 @@ M.register({
       bufname = vim.api.nvim_buf_get_name(buf),
       view = vim.api.nvim_win_call(win, vim.fn.winsaveview),
       cwd = vim.fn.getcwd(win),
+      win_options = capture_win_options(win),
     }
     if float then
       local cfg = vim.api.nvim_win_get_config(win)
       meta.win_config = {
         relative = cfg.relative,
+        win = cfg.win, -- the anchor window for relative = "win"
         row = cfg.row,
         col = cfg.col,
         width = cfg.width,
@@ -262,6 +332,13 @@ M.register({
         footer = cfg.footer,
         footer_pos = cfg.footer_pos,
       }
+      -- Absolute screen position, so a float anchored to a window or to the
+      -- cursor can still be placed sensibly once that anchor is gone or the
+      -- cursor has moved on.
+      local ok, pos = pcall(vim.api.nvim_win_get_position, win)
+      if ok then
+        meta.screen_pos = { row = pos[1], col = pos[2] }
+      end
     else
       -- Split orientation is approximated, not reconstructed from the window
       -- tree: a full-width window is treated as a horizontal split, anything
@@ -302,6 +379,29 @@ M.register({
       local wc = vim.deepcopy(meta.win_config)
       wc.width = math.max(1, math.min(wc.width, cols - 2))
       wc.height = math.max(1, math.min(wc.height, rows - 2))
+
+      -- Re-anchor if the original anchor no longer means anything:
+      --   relative = "win"    — the host window may have been closed while we
+      --                         were hidden; nvim_open_win would then either
+      --                         fail or silently anchor to the current window.
+      --   relative = "cursor" — the cursor has moved on, so reopening there
+      --                         puts the float somewhere unrelated.
+      -- In both cases fall back to where it actually WAS on screen.
+      local reanchor = wc.relative == "cursor"
+        or (wc.relative == "win" and not (wc.win and vim.api.nvim_win_is_valid(wc.win)))
+      if reanchor then
+        wc.relative = "editor"
+        wc.win = nil
+        wc.anchor = "NW"
+        if meta.screen_pos then
+          wc.row = meta.screen_pos.row
+          wc.col = meta.screen_pos.col
+        end
+      end
+      if wc.relative ~= "win" then
+        wc.win = nil
+      end
+
       if wc.relative == "editor" then
         wc.row = math.max(0, math.min(wc.row, math.max(0, rows - wc.height)))
         wc.col = math.max(0, math.min(wc.col, math.max(0, cols - wc.width)))
@@ -321,8 +421,17 @@ M.register({
         pcall(vim.api.nvim_win_set_height, win, meta.split.height)
       end
     end
+    apply_win_options(win, meta.win_options)
     pcall(vim.api.nvim_win_call, win, function()
       vim.fn.winrestview(meta.view)
+      -- Re-apply the window's directory, but only when it actually differed
+      -- from the global one: a window that merely inherited the global cwd
+      -- should not come back pinned to it by an explicit :lcd.
+      if meta.cwd and meta.cwd ~= "" and meta.cwd ~= vim.fn.getcwd(-1, -1) then
+        if vim.fn.isdirectory(meta.cwd) == 1 then
+          pcall(vim.cmd.lcd, vim.fn.fnameescape(meta.cwd))
+        end
+      end
     end)
     return win
   end,

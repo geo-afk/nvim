@@ -26,6 +26,9 @@ $suites = @(
   "tests/autoclose_spec.lua"
   "tests/pack_lock_spec.lua"
   "tests/go_performance_spec.lua"
+  "tests/workspace_manager_state_spec.lua"
+  "tests/workspace_manager_providers_spec.lua"
+  "tests/workspace_manager_stash_spec.lua"
 )
 
 try {

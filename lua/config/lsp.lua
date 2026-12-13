@@ -118,6 +118,13 @@ local function capability_keymaps(client, buf)
     end, opts("Peek Implementation"))
   end
 
+  if client:supports_method("textDocument/documentSymbol") then
+    -- <leader>cS, not <leader>cs: that is clangd's Switch Source/Header.
+    vim.keymap.set("n", "<leader>cS", function()
+      require("utils.peek").peek_symbols()
+    end, opts("Peek Symbols"))
+  end
+
   -- Diagnostics
   vim.keymap.set("n", "<leader>cx", function()
     require("utils.peek").peek_diagnostics()

@@ -15,7 +15,21 @@ M.stack = {} -- ordered, most-recently-stashed last; restore() pops the tail
 M.next_id = 1
 
 -- Guards the lazy, once-only registration of cleanup autocmds (actions.lua).
+-- The augroup id lives HERE, next to the flag that says it exists: when it was
+-- a file-local in actions.lua, reloading that module alone (routine during
+-- config work, and what the specs do) left autocmds_ready = true with no id, so
+-- every later cleanup autocmd was created ungrouped and could never be cleared.
 M.autocmds_ready = false
+M.cleanup_augroup = nil
+
+--- Returns the cleanup augroup, creating it on first use.
+function M.ensure_cleanup_augroup()
+  if not M.autocmds_ready or not M.cleanup_augroup then
+    M.cleanup_augroup = vim.api.nvim_create_augroup("WorkspaceManagerCleanup", { clear = not M.autocmds_ready })
+    M.autocmds_ready = true
+  end
+  return M.cleanup_augroup
+end
 
 --- Push a new item onto the stack, assigning it an id.
 --- @param item table  { provider, label, meta }

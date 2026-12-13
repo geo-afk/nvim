@@ -16,8 +16,22 @@
 --   <leader>vr   restore most recent      <leader>vp   stashed-windows picker
 --
 -- COMMANDS
---   :WorkspaceStash   :WorkspaceRestore    :WorkspaceToggle   :WorkspaceList
---   :WorkspaceRename  :WorkspaceTerminate  :WorkspaceRemove   :WorkspaceClear
+--   :WorkspaceStash                  stash the current window
+--   :WorkspaceRestore   [id]         restore (default: most recent)
+--   :WorkspaceToggle                 stash current, or restore most recent
+--   :WorkspaceList                   list every stashed item with its id
+--   :WorkspacePick                   open the picker
+--   :WorkspaceRename    [name]       rename the most recent
+--   :WorkspaceTerminate [id]         kill the process/session behind an item
+--   :WorkspaceRemove    [id]         forget an item (leaves it hidden)
+--   :WorkspaceClear[!]               forget all; with ! also terminate them
+--
+-- An [id] comes from :WorkspaceList or the picker, and completes on the command
+-- line as `<id>:<label>`. Restoring returns an item to the tabpage it was
+-- stashed in, if that tabpage still exists.
+--
+-- PICKER KEYS
+--   <CR> restore   d forget   x terminate   r rename
 --
 -- MODULES
 --   init.lua        entry point + public Lua API

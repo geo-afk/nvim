@@ -4,6 +4,32 @@
 --------------------------------------------------------------------------------
 local M = {}
 
+-- ── Id arguments ──────────────────────────────────────────────────────────────
+-- Every :Workspace* verb used to act on the MRU top only, leaving the whole id
+-- system reachable from Lua and the picker but not the command line.
+
+--- Completion over stashed items, offered as `<id>:<label>` so the list is
+--- readable; only the leading id is parsed back.
+local function complete_ids(arg_lead)
+  local state = require("custom.workspace_manager.state")
+  local out = {}
+  for _, item in ipairs(state.list()) do
+    local candidate = item.id .. ":" .. item.label:gsub("%s+", "-")
+    if candidate:sub(1, #arg_lead) == arg_lead then
+      out[#out + 1] = candidate
+    end
+  end
+  return out
+end
+
+--- nil when no id was given, which every action reads as "the most recent".
+local function parse_id(args)
+  if not args or args == "" then
+    return nil
+  end
+  return tonumber(args:match("^(%d+)"))
+end
+
 function M.setup()
   local actions = require("custom.workspace_manager.actions")
   local picker = require("custom.workspace_manager.picker")
@@ -30,15 +56,41 @@ function M.setup()
     actions.stash()
   end, { desc = "Stash the current window (hide, don't destroy)" })
 
-  vim.api.nvim_create_user_command("WorkspaceRestore", function()
-    actions.restore()
-  end, { desc = "Restore the most recently stashed window" })
+  vim.api.nvim_create_user_command("WorkspaceRestore", function(cmd_opts)
+    actions.restore({ id = parse_id(cmd_opts.args) })
+  end, {
+    nargs = "?",
+    complete = complete_ids,
+    desc = "Restore a stashed window by id (default: most recent)",
+  })
 
   vim.api.nvim_create_user_command("WorkspaceToggle", function()
     actions.toggle()
   end, { desc = "Stash the current window, or restore the most recent" })
 
+  -- :WorkspaceList lists; :WorkspacePick opens the picker. These used to be the
+  -- same command, whose name disagreed with what it did.
   vim.api.nvim_create_user_command("WorkspaceList", function()
+    local state = require("custom.workspace_manager.state")
+    local items = state.list()
+    if #items == 0 then
+      vim.notify("Workspace: nothing stashed", vim.log.levels.INFO)
+      return
+    end
+    local lines = { "Stashed windows (most recent first):" }
+    for _, item in ipairs(items) do
+      lines[#lines + 1] = string.format(
+        "  %3d  %-28s %-18s %s",
+        item.id,
+        item.label,
+        "[" .. item.provider .. "]",
+        picker.relative_age(item.stashed_at)
+      )
+    end
+    vim.notify(table.concat(lines, "\n"), vim.log.levels.INFO)
+  end, { desc = "List every stashed item with its id" })
+
+  vim.api.nvim_create_user_command("WorkspacePick", function()
     picker.open()
   end, { desc = "Open the stashed-windows picker" })
 
@@ -60,18 +112,51 @@ function M.setup()
     end)
   end, { nargs = "?", desc = "Rename the most recently stashed item" })
 
-  vim.api.nvim_create_user_command("WorkspaceTerminate", function()
-    actions.terminate()
-  end, { desc = "Terminate the process/session behind the most recently stashed item" })
+  vim.api.nvim_create_user_command("WorkspaceTerminate", function(cmd_opts)
+    actions.terminate(parse_id(cmd_opts.args))
+  end, {
+    nargs = "?",
+    complete = complete_ids,
+    desc = "Terminate the process/session behind a stashed item by id (default: most recent)",
+  })
 
-  vim.api.nvim_create_user_command("WorkspaceRemove", function()
-    actions.remove()
-  end, { desc = "Drop the most recently stashed item from the registry (leaves it hidden, not restored)" })
+  vim.api.nvim_create_user_command("WorkspaceRemove", function(cmd_opts)
+    actions.remove(parse_id(cmd_opts.args))
+  end, {
+    nargs = "?",
+    complete = complete_ids,
+    desc = "Drop a stashed item from the registry by id (leaves it hidden, not restored)",
+  })
 
-  vim.api.nvim_create_user_command("WorkspaceClear", function()
-    local n = actions.clear()
-    vim.notify(string.format("Workspace: cleared %d stashed item(s) from the registry", n), vim.log.levels.WARN)
-  end, { desc = "Drop every stashed item from the registry (does not restore or terminate any of them)" })
+  vim.api.nvim_create_user_command("WorkspaceClear", function(cmd_opts)
+    local n = actions.clear({ terminate = cmd_opts.bang })
+    if n == 0 then
+      vim.notify("Workspace: nothing stashed", vim.log.levels.INFO)
+      return
+    end
+    if cmd_opts.bang then
+      vim.notify(
+        string.format("Workspace: cleared and terminated %d stashed item(s)", n),
+        vim.log.levels.WARN
+      )
+      return
+    end
+    -- Plain :WorkspaceClear only forgets them. Their windows stay hidden and
+    -- anything running keeps running, so say how to get back to it instead of
+    -- leaving an orphaned `npm run dev` with no route back through this module.
+    vim.notify(
+      string.format(
+        "Workspace: forgot %d stashed item(s). Their windows are still hidden and any "
+          .. "processes are still running — find the buffers with :ls! and reopen one with "
+          .. ":sbuffer <n>. Use :WorkspaceClear! to terminate them instead.",
+        n
+      ),
+      vim.log.levels.WARN
+    )
+  end, {
+    bang = true,
+    desc = "Drop every stashed item from the registry (with !: also terminate them)",
+  })
 end
 
 return M

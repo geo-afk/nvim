@@ -47,8 +47,8 @@ end
 
 -- ── Stale-buffer cleanup ───────────────────────────────────────────────────────
 -- Registered lazily, once, the first time anything is stashed. Per-buffer and
--- `once = true`: no scanning, nothing left running once each fires.
-local augroup_id
+-- `once = true`: no scanning, nothing left running once each fires. The augroup
+-- itself is owned by state.lua, so it survives a reload of this module.
 
 --- Which buffer (if any) backs this item and could be deleted out from under
 --- it while hidden. Panel/layout providers (managed_terminal, dap,
@@ -58,8 +58,9 @@ local function buf_to_watch(item)
   if item.provider == "generic" then
     return item.meta.buf
   elseif item.provider == "float_term" then
-    local ok, floating = pcall(require, "custom.float_term.floating")
-    if ok then
+    -- package.loaded, not require(): see providers.lua's float_term.detect.
+    local floating = package.loaded["custom.float_term.floating"]
+    if floating then
       local f = floating.get(item.meta.float_id)
       return f and f.buf
     end
@@ -73,12 +74,8 @@ local function ensure_cleanup_autocmd(item)
     return
   end
   local state = require("custom.workspace_manager.state")
-  if not state.autocmds_ready then
-    augroup_id = vim.api.nvim_create_augroup("WorkspaceManagerCleanup", { clear = true })
-    state.autocmds_ready = true
-  end
   vim.api.nvim_create_autocmd({ "BufWipeout", "BufDelete" }, {
-    group = augroup_id,
+    group = state.ensure_cleanup_augroup(),
     buffer = buf,
     once = true,
     callback = function()
@@ -122,18 +119,46 @@ function M.stash(opts)
     return nil
   end
 
-  local meta = provider.capture(win, buf)
-  local label = opts.label or provider.label(meta)
+  -- Which tabpage this came from, so restore can put it back there instead of
+  -- dropping it into whichever tab happens to be current.
+  local tabpage = vim.api.nvim_win_get_tabpage(win)
+
+  -- Provider calls are wrapped: a throw inside any adapter (a plugin API that
+  -- moved, a vim.cmd that raises) must read as "could not stash" rather than
+  -- surfacing a raw traceback.
+  local ok_capture, meta = pcall(provider.capture, win, buf)
+  if not ok_capture then
+    if opts.notify ~= false then
+      vim.notify(
+        "Workspace: could not stash this window (" .. provider.name .. ": " .. tostring(meta) .. ")",
+        vim.log.levels.WARN
+      )
+    end
+    return nil
+  end
+
+  local ok_label, label = pcall(function()
+    return opts.label or provider.label(meta)
+  end)
+  if not ok_label then
+    label = provider.name
+  end
   local fallback = find_fallback_window(win)
 
-  if not provider.hide(win, meta) then
+  local ok_hide, hidden = pcall(provider.hide, win, meta)
+  if not ok_hide or not hidden then
     if opts.notify ~= false then
       vim.notify('Workspace: could not stash "' .. label .. '"', vim.log.levels.WARN)
     end
     return nil
   end
 
-  local item = state.push({ provider = provider.name, label = label, meta = meta })
+  local item = state.push({
+    provider = provider.name,
+    label = label,
+    meta = meta,
+    tabpage = tabpage,
+  })
   ensure_cleanup_autocmd(item)
 
   if fallback and vim.api.nvim_win_is_valid(fallback) then
@@ -159,9 +184,48 @@ function M.restore(opts)
     return false
   end
 
+  -- Put it back in the tabpage it came from. Geometry was captured against
+  -- that tab's layout, and "the exact same window back" is the whole promise;
+  -- without this, a terminal stashed in tab 1 reappeared in whatever tab was
+  -- current. If that tabpage is gone, fall through to the current one.
+  local switched_tab = false
+  if item.tabpage and vim.api.nvim_tabpage_is_valid(item.tabpage) then
+    if item.tabpage ~= vim.api.nvim_get_current_tabpage() then
+      switched_tab = pcall(vim.api.nvim_set_current_tabpage, item.tabpage)
+    end
+  end
+
   local providers = require("custom.workspace_manager.providers")
   local provider = providers.get(item.provider)
-  local result = provider and provider.restore(item.meta)
+  -- pcall, and treat a throw exactly like a falsy return: without this a
+  -- raising provider escaped as a traceback AND skipped the state.pop below,
+  -- leaving the item stuck in the registry with no way to restore or drop it.
+  local result
+  if provider then
+    local ok_restore, res = pcall(provider.restore, item.meta)
+    result = ok_restore and res or nil
+  end
+  -- Panel providers (managed_terminal, dap, overseer_panel, quickfix) answer
+  -- `true` for "I opened myself" without proving anything appeared. If the
+  -- plugin's open() silently no-ops we would otherwise pop the item and report
+  -- "Restored", with nothing on screen and no way back. Confirm a window the
+  -- provider recognises is actually present.
+  if result == true and provider.detect then
+    local found = false
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+      if vim.api.nvim_win_is_valid(win) then
+        local ok_detect, matched = pcall(provider.detect, win, vim.api.nvim_win_get_buf(win))
+        if ok_detect and matched then
+          found = true
+          break
+        end
+      end
+    end
+    if not found then
+      result = nil
+    end
+  end
+
   if not result then
     vim.notify(
       'Workspace: could not restore "' .. item.label .. '" (its window/buffer/task no longer exists)',
@@ -176,7 +240,9 @@ function M.restore(opts)
     pcall(vim.api.nvim_set_current_win, result)
   end
   if opts.notify ~= false then
-    vim.notify("Restored: " .. item.label, vim.log.levels.INFO)
+    -- Say so when restoring moved the user, rather than silently jumping tabs.
+    local where = switched_tab and " (switched tab)" or ""
+    vim.notify("Restored: " .. item.label .. where, vim.log.levels.INFO)
   end
   return true
 end
@@ -225,7 +291,16 @@ function M.terminate(id)
   local providers = require("custom.workspace_manager.providers")
   local provider = providers.get(item.provider)
   if provider and provider.terminate then
-    provider.terminate(item.meta)
+    local ok_term, err = pcall(provider.terminate, item.meta)
+    if not ok_term then
+      -- The item is already out of the registry, so report the failure rather
+      -- than claiming a clean kill.
+      vim.notify(
+        'Workspace: terminating "' .. item.label .. '" failed (' .. tostring(err) .. ")",
+        vim.log.levels.ERROR
+      )
+      return false
+    end
   end
   vim.notify('Workspace: terminated "' .. item.label .. '"', vim.log.levels.WARN)
   return true
@@ -241,11 +316,25 @@ function M.rename(id, name)
   return true
 end
 
-function M.clear()
+--- Empty the registry.
+--- @param opts? { terminate?: boolean }
+---   terminate = true also kills each item's underlying process/session. Without
+---   it the hidden windows stay hidden with no registry entry, which strands
+---   anything still running (see :WorkspaceClear's warning).
+--- @return integer count
+function M.clear(opts)
+  opts = opts or {}
   local state = require("custom.workspace_manager.state")
+  local providers = require("custom.workspace_manager.providers")
   local n = state.count()
   for _ = 1, n do
-    state.pop()
+    local item = state.pop()
+    if item and opts.terminate then
+      local provider = providers.get(item.provider)
+      if provider and provider.terminate then
+        pcall(provider.terminate, item.meta)
+      end
+    end
   end
   return n
 end
