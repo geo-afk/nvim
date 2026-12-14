@@ -130,6 +130,18 @@ local SPECIAL_KINDS = {
   typed_cmd = true,
 }
 
+-- Kinds that must never be promoted to the pager.  The ui2 pager window takes
+-- the cursor until it is dismissed, so a server that streams status text (jdtls
+-- and spring-boot report progress constantly while importing a project) would
+-- otherwise park the cursor in [Pager] and swallow every keystroke -- including
+-- the ones that drive blink.cmp -- in the buffer the user is editing.
+local NO_PAGER_KINDS = {
+  progress = true,
+  echo = true,
+  echomsg = true,
+  lua_print = true,
+}
+
 local SKIP_PATTERNS = {
   "%d+L, %d+B",
   "; after #%d+",
@@ -315,7 +327,9 @@ local function classify(kind, content, opts)
   local width, height = message_size(content)
   local route = opts.route or severity.route
 
-  if route == "msg" and (width > math.floor(vim.o.columns * POLICY.max_msg_width_ratio) or height > POLICY.max_msg_height) then
+  -- A merely *wide* one-liner belongs in the msg window (it is width-capped and
+  -- wraps); only genuinely tall output earns the cursor-stealing pager.
+  if route == "msg" and height > POLICY.max_msg_height and not NO_PAGER_KINDS[kind or ""] then
     route = "pager"
   end
 
@@ -500,7 +514,7 @@ local function style_win(win, target)
     next_cfg.anchor = near_top_right and "SE" or "NE"
     next_cfg.row = near_top_right and math.max(1, vim.o.lines - 2) or 1
     next_cfg.col = vim.o.columns - 2
-    next_cfg.width = math.max(24, math.min(width, math.floor(vim.o.columns * 0.46)))
+    next_cfg.width = math.max(24, math.min(width, math.floor(vim.o.columns * POLICY.max_msg_width_ratio)))
     next_cfg.focusable = false
   end
 
@@ -571,9 +585,9 @@ msgs.set_pos = function(tgt)
 end
 
 msgs.show_msg = function(tgt, kind, content, replace_last, append, id)
-  if tgt == "msg" then
-    local width, height = message_size(content)
-    if width > math.floor(vim.o.columns * POLICY.max_msg_width_ratio) or height > POLICY.max_msg_height then
+  if tgt == "msg" and not NO_PAGER_KINDS[kind or ""] then
+    local _, height = message_size(content)
+    if height > POLICY.max_msg_height then
       return originals.show_msg("pager", kind, content, replace_last, append, id)
     end
   end
