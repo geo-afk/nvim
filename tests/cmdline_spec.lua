@@ -442,4 +442,100 @@ do
   assert_ok(search.counter_label(nil):find("?", 1, true) ~= nil, "nil count degrades to '?'")
 end
 
+-- ---------------------------------------------------------------------------
+-- Phase 4 — the native engine's decoration layer
+--
+-- NOTE ON COVERAGE: the end-to-end path cannot be driven here.  ui2.enable()
+-- returns early when no UI is attached (vim/_core/ui2.lua), so ui.wins.cmd is
+-- never created and cmdline_show never fires in a headless run.  What follows
+-- tests the part this config owns -- payload decoding and decoration -- against
+-- a window the test creates.  The wiring to ui2 itself is exercised only by
+-- running Neovim interactively with engine = "native".
+-- ---------------------------------------------------------------------------
+
+do
+  local native = require("custom.cmdline.native")
+  local I = native._internal
+
+  -- payload decoding
+  assert_eq(I.content_text({ { 0, "set " }, { 0, "number" } }), "set number", "chunks are concatenated")
+  assert_eq(I.content_text({}), "", "empty content")
+  assert_eq(I.content_text(nil), "", "nil content")
+  assert_eq(I.content_text({ { 0, "a", 1 }, { 0, "b", 2 } }), "ab", "3-element chunks are accepted")
+
+  assert_eq(I.mode_of(":"), "cmd", "':' is ex mode")
+  assert_eq(I.mode_of("/"), "search_fwd", "'/' is forward search")
+  assert_eq(I.mode_of("?"), "search_bwd", "'?' is backward search")
+  assert_eq(I.mode_of("="), "cmd", "c_CTRL-R_= falls back to cmd styling")
+  assert_eq(I.mode_of(""), "cmd", "empty firstc falls back to cmd")
+
+  -- border/title highlight selection
+  local b1 = I.mode_highlights("cmd")
+  local b2 = I.mode_highlights("search_fwd")
+  assert_ok(b1 ~= b2, "search must not reuse the cmd border highlight")
+
+  -- title chunks carry the subtype through
+  local modes = require("custom.cmdline.modes")
+  local chunks = I.title_chunks("cmd", modes.detect_cmd("%s/a/b/"))
+  local joined = ""
+  for _, c in ipairs(chunks) do
+    joined = joined .. c[1]
+  end
+  assert_ok(joined:find("CMD", 1, true) ~= nil, "cmd title carries the CMD badge")
+  assert_ok(joined:find("Substitute", 1, true) ~= nil, "title reflects the detected subtype (F24)")
+  local sj = ""
+  for _, c in ipairs(I.title_chunks("search_fwd", modes.detect_search("search_fwd"))) do
+    sj = sj .. c[1]
+  end
+  assert_ok(sj:find("FIND", 1, true) ~= nil, "search title carries the FIND badge")
+
+  -- decoration against a real window, with ui2 stood in for
+  require("custom.cmdline.colors").setup_highlights()
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { ":%s/a/b/" })
+  local win = vim.api.nvim_open_win(buf, false, {
+    relative = "editor", row = 1, col = 1, width = 60, height = 1,
+    style = "minimal", border = "rounded",
+  })
+  native._set_ui({ wins = { cmd = win }, bufs = { cmd = buf } }, { srow = 0 })
+
+  I.decorate("%s/a/b/", ":")
+  local marks = vim.api.nvim_buf_get_extmarks(buf, I.ns, 0, -1, { details = true })
+  assert_eq(#marks, 1, "decorate attaches exactly one badge extmark")
+  assert_eq(marks[1][4].virt_text_pos, "inline", "badge is inline, so it sits before the ':'")
+  local wh = vim.api.nvim_get_option_value("winhighlight", { win = win })
+  assert_ok(wh:find("NvimCmdlineNormal", 1, true) ~= nil, "window picks up the cmdline Normal group")
+  assert_ok(wh:find("NvimCmdlineBorder", 1, true) ~= nil, "cmd mode uses the cmd border group")
+
+  I.decorate("pattern", "/")
+  wh = vim.api.nvim_get_option_value("winhighlight", { win = win })
+  assert_ok(wh:find("NvimCmdlineSearchBorder", 1, true) ~= nil, "search mode switches the border group")
+  assert_eq(#vim.api.nvim_buf_get_extmarks(buf, I.ns, 0, -1, {}), 1, "re-decorating does not stack extmarks")
+
+  I.undecorate()
+  assert_eq(#vim.api.nvim_buf_get_extmarks(buf, I.ns, 0, -1, {}), 0, "undecorate clears the badge")
+
+  -- must not throw when ui2 has no window yet (the headless / pre-attach case)
+  native._set_ui(nil, nil)
+  I.decorate("set nu", ":")
+  native._set_ui({ wins = { cmd = -1 }, bufs = { cmd = -1 } }, { srow = 0 })
+  I.decorate("set nu", ":")
+
+  vim.api.nvim_win_close(win, true)
+  native._set_ui(nil, nil)
+
+  -- availability is a real check, not a guess
+  local ok_native = native.available()
+  assert_ok(type(ok_native) == "boolean", "available() returns a boolean")
+end
+
+do
+  -- the engine switch must be validated and must default to the float engine
+  local cfg = require("custom.cmdline.config")
+  assert_eq(cfg.defaults.engine, "float", "default engine stays float, so nothing changes unasked")
+  assert_ok(pcall(cfg.resolve, { engine = "native" }), "engine = native is accepted")
+  assert_ok(pcall(cfg.resolve, { engine = "float" }), "engine = float is accepted")
+  assert_ok(not pcall(cfg.resolve, { engine = "nope" }), "an unknown engine is rejected")
+end
+
 print("cmdline_spec: ok")

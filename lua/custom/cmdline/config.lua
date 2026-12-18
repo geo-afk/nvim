@@ -26,6 +26,12 @@ local M = {}
 
 ---@class CmdlineConfig
 M.defaults = {
+  -- "float"  : remap ":" "/" "?" to a scratch-buffer prompt (the original design)
+  -- "native" : let Neovim run the cmdline and style ui2's window instead, which
+  --            restores c_CTRL-R, c_CTRL-F, cmdline blocks, 'incsearch',
+  --            'inccommand', :s///c and interactive :!cmd (F8).
+  engine = "float",
+
   replace_cmdline = true,
   replace_search = true,
   visual_range = true,
@@ -93,6 +99,10 @@ function M.validate(opts)
       vim.validate(("opts.%s.%s"):format(name, key), value[key], validator, true)
     end
   end
+
+  vim.validate("opts.engine", opts.engine, function(v)
+    return v == nil or v == "float" or v == "native"
+  end, 'one of "float" | "native"')
 
   section("ui", opts.ui, {
     width_ratio = "number",

@@ -48,6 +48,20 @@ function M.setup(opts)
     end,
   })
 
+  -- The native engine lets Neovim own the cmdline, so the ":" "/" "?" remaps
+  -- that route into the float must not be installed.
+  local native = require(_pkg .. ".native")
+  if cfg.engine == "native" then
+    if native.enable() then
+      vim.g.nvim_cmdline_engine = "native"
+      vim.g.nvim_cmdline_setup_done = 1
+      return
+    end
+    -- enable() already warned; fall through to the float engine.
+  end
+  native.disable()
+  vim.g.nvim_cmdline_engine = "float"
+
   if cfg.replace_cmdline then
     nvim_utils.map("n", ":", function()
       ui.open("cmd")
