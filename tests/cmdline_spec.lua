@@ -156,4 +156,174 @@ do
   colors.update_accent(accent)
 end
 
+-- ---------------------------------------------------------------------------
+-- F14 — one source of truth for defaults
+--
+-- init.lua and ui.lua each had their own DEFAULTS table and had already
+-- drifted: min_width 46/52, debounce_ms 35/80, duration_ms 75/72.
+-- ---------------------------------------------------------------------------
+
+do
+  local cfg = require("custom.cmdline.config")
+  local ui = require("custom.cmdline.ui")
+
+  -- ui.lua's runtime view must be derived from config.lua, not re-declared.
+  local flat = cfg.to_ui_config(cfg.defaults)
+  for _, key in ipairs({ "min_width", "max_width", "width_ratio", "show_hint" }) do
+    assert_eq(ui.config[key], flat[key], ("ui.config." .. key .. " must come from config.defaults"))
+  end
+  assert_eq(ui.config.completion.debounce_ms, cfg.defaults.completion.debounce_ms, "debounce_ms")
+  assert_eq(ui.config.animation.duration_ms, cfg.defaults.animation.duration_ms, "duration_ms")
+
+  -- Every key the runtime reads must survive the mapping.
+  for _, key in ipairs({
+    "width_ratio", "max_width", "min_width", "border_cmd", "border_search", "show_hint",
+    "border", "animation", "completion", "syntax", "output", "range_preview",
+    "live_preview", "keymaps",
+  }) do
+    assert_ok(flat[key] ~= nil, ("to_ui_config must map " .. key))
+  end
+
+  -- resolve() merges over defaults rather than replacing wholesale.
+  local merged = cfg.resolve({ ui = { min_width = 11 } })
+  assert_eq(merged.ui.min_width, 11, "user value wins")
+  assert_eq(merged.ui.max_width, cfg.defaults.ui.max_width, "unspecified keys keep their default")
+  assert_eq(merged.completion.debounce_ms, cfg.defaults.completion.debounce_ms, "other sections untouched")
+
+  -- and still validates
+  local ok = pcall(cfg.resolve, { ui = { min_width = "wide" } })
+  assert_ok(not ok, "resolve must reject a wrongly-typed option")
+end
+
+-- ---------------------------------------------------------------------------
+-- F6 — <C-w> / <C-u> must respect the cursor
+--
+-- These operated on the whole line: <C-w> always deleted the LAST word and
+-- <C-u> always cleared everything, whatever column the cursor was in.
+-- ---------------------------------------------------------------------------
+
+do
+  local function word(line, col)
+    local t, c = context.delete_word_before(line, col)
+    return t, c
+  end
+
+  -- cursor at end: same as the old behaviour
+  assert_eq(select(1, word("set number", 10)), "set ", "<C-w> at end deletes the last word")
+  assert_eq(select(2, word("set number", 10)), 4, "cursor follows the deletion")
+
+  -- cursor in the middle: the OLD code deleted "number" here, which is wrong
+  assert_eq(select(1, word("set number", 4)), "number", "<C-w> mid-line deletes the word before the cursor")
+  assert_eq(select(2, word("set number", 4)), 0, "cursor moves to the new boundary")
+
+  -- trailing whitespace before the cursor goes first, like c_CTRL-W
+  assert_eq(select(1, word("set   ", 6)), "", "<C-w> eats trailing whitespace then the word")
+  -- text after the cursor is preserved: "a bb |ccc" -> "a |ccc"
+  assert_eq(select(1, word("a bb ccc", 5)), "a ccc", "<C-w> keeps the text after the cursor")
+  assert_eq(select(2, word("a bb ccc", 5)), 2, "cursor lands where the deleted word began")
+
+  -- boundaries
+  assert_eq(select(1, word("abc", 0)), "abc", "<C-w> at col 0 deletes nothing")
+  assert_eq(select(2, word("abc", 0)), 0, "cursor stays at 0")
+  assert_eq(select(1, word("", 0)), "", "<C-w> on an empty line")
+
+  -- <C-u>
+  assert_eq(select(1, context.delete_before("set number", 4)), "number", "<C-u> keeps text after the cursor")
+  assert_eq(select(2, context.delete_before("set number", 4)), 0, "<C-u> puts the cursor at 0")
+  assert_eq(select(1, context.delete_before("set number", 10)), "", "<C-u> at end clears the line")
+  assert_eq(select(1, context.delete_before("abc", 0)), "abc", "<C-u> at col 0 deletes nothing")
+
+  -- out-of-range columns are clamped, not an error
+  assert_eq(select(1, context.delete_before("abc", 99)), "", "<C-u> past the end clamps")
+  assert_eq(select(1, word("abc", -5)), "abc", "<C-w> before the start clamps")
+end
+
+-- ---------------------------------------------------------------------------
+-- F4 — the hint row must actually render
+--
+-- render_hint() attaches virt_lines, which are NOT drawn in a window of
+-- height 1.  The window was always height 1, so the hint, the show_hint
+-- option and every NvimCmdlineHint* group were dead.
+-- ---------------------------------------------------------------------------
+
+do
+  local ui = require("custom.cmdline.ui")
+  require("custom.cmdline.colors").setup_highlights()
+  local saved_anim = ui.config.animation.enabled
+  local saved_hint = ui.config.show_hint
+  ui.config.animation.enabled = false
+
+  local function open_and_measure(mode)
+    local win = ui.open(mode)
+    local cfg = vim.api.nvim_win_get_config(win)
+    local buf = vim.api.nvim_win_get_buf(win)
+    local virt = 0
+    for _, ns in pairs(vim.api.nvim_get_namespaces()) do
+      for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
+        if m[4] and m[4].virt_lines then
+          virt = virt + #m[4].virt_lines
+        end
+      end
+    end
+    ui.close(true)
+    return cfg, virt
+  end
+
+  ui.config.show_hint = true
+  for _, mode in ipairs({ "cmd", "search_fwd", "search_bwd" }) do
+    local cfg, virt = open_and_measure(mode)
+    assert_ok(virt > 0, ("%s must attach a hint virt_line"):format(mode))
+    assert_ok(cfg.height >= 2, ("%s window must be tall enough to render it (got %d)"):format(mode, cfg.height))
+    -- the float must still fit on screen: border + height + border
+    assert_ok(
+      cfg.row + cfg.height + 2 <= vim.o.lines,
+      ("%s float must not overflow the screen (row %d + height %d)"):format(mode, cfg.row, cfg.height)
+    )
+  end
+
+  ui.config.show_hint = false
+  local cfg = open_and_measure("cmd")
+  assert_eq(cfg.height, 1, "show_hint=false must collapse the window back to one row")
+
+  ui.config.show_hint = saved_hint
+  ui.config.animation.enabled = saved_anim
+end
+
+-- ---------------------------------------------------------------------------
+-- F5 — the search-mode completion popup must be operable
+--
+-- setup_autocmds() opened a buffer-word popup in search mode while the
+-- completion keymaps were registered only for mode == "cmd", so <Tab> could
+-- not navigate it and nothing could accept it.
+-- ---------------------------------------------------------------------------
+
+do
+  local ui = require("custom.cmdline.ui")
+  local saved = ui.config.animation.enabled
+  ui.config.animation.enabled = false
+
+  local kc = ui.config.keymaps
+  -- nvim_buf_get_keymap() normalises "<C-d>" to "<C-D>", so compare upper-cased.
+  local function mapped(buf, lhs)
+    local want = lhs:upper()
+    for _, m in ipairs(vim.api.nvim_buf_get_keymap(buf, "i")) do
+      if m.lhs:upper() == want or m.lhs == vim.keycode(lhs) then
+        return true
+      end
+    end
+    return false
+  end
+
+  for _, mode in ipairs({ "cmd", "search_fwd", "search_bwd" }) do
+    local win = ui.open(mode)
+    local buf = vim.api.nvim_win_get_buf(win)
+    for _, lhs in ipairs({ kc.complete, kc.complete_prev, kc.complete_show }) do
+      assert_ok(mapped(buf, lhs), ("%s must map %s"):format(mode, lhs))
+    end
+    ui.close(true)
+  end
+
+  ui.config.animation.enabled = saved
+end
+
 print("cmdline_spec: ok")

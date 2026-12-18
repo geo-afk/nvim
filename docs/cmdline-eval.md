@@ -16,7 +16,38 @@ Subject: 13 modules, 4,778 LOC · Neovim v0.12.6 · Unverified items: 3 (noted i
 `tests/run.ps1` and the whole suite passes (`lightbulb_spec` fails, but it fails at `HEAD`
 too — an unrelated `vim.lsp._capability` break on 0.12.6).
 
-Closed: F1, F2, F9, F10, F11, F12, and F23 (found while fixing F9). Phase 1 is next.
+Closed in Phase 0: F1, F2, F9, F10, F11, F12, and F23 (found while fixing F9).
+
+**Phase 1 landed 2026-12-17.** Gate G1 is green; the suite still passes apart from the
+pre-existing `lightbulb_spec` failure. Closed: F4, F5, F6, F14, F15, F17, F22.
+
+- **F4** — the window is now 2 text rows when a hint is drawn, since `virt_lines` are not
+  rendered at height 1, and `get_target_row()` shifts up to match so the float still ends
+  just above the cmdline. `wants_hint()` is the single predicate the height and the
+  renderer both read. Verified: height 2, virt_line attached, text visible inside the
+  border; `show_hint = false` collapses back to 1 row.
+- **F5** — candidate source and insertion rule are now a per-mode `completion_source`, and
+  the completion keymaps are registered for search modes too. `<Tab>` in search mode opens
+  a buffer-word popup and inserts from it (`conf` → `confetti`, 3 items). The auto-open
+  path and the `<Tab>` path share one source, so the popup you see is always one you can
+  operate.
+- **F6** — `<C-w>`/`<C-u>` act on the text before the cursor, as `c_CTRL-W`/`c_CTRL-U` do.
+  `delete_word_before` / `delete_before` live in `context.lua` and are property-tested
+  including clamped out-of-range columns.
+- **F14** — defaults, validation and the user-facing → runtime key mapping now live in
+  `config.lua`. `init.lua` lost its duplicate `DEFAULTS` and `validate_opts` (186 → 104
+  lines), and `ui.lua`'s `M.config` is derived from the same table. The spec asserts the
+  two cannot drift again.
+- **F15** — blink.cmp's prior state is read before suppression and restored on close, so
+  closing the cmdline no longer switches blink on for a user who had it off.
+- **F17** — `log.lua` records what used to vanish into bare `pcall`s; the decoration paths
+  (badge, counter, hint, title) report through it and `:NvimCmdlineErrors` shows the log.
+  The other 28 `pcall`s in `ui.lua` are untouched for now.
+- **F22** — removed the always-zero `PROMPT_LEN`/`gutter` parameters, and with them a
+  `render_prompt_hl` extmark that had been painting a zero-width span.
+
+Still open: F3, F7, F8, F13, F16, F18–F21. F3 and F8 are Phase 3/4 work (they go away
+when the native cmdline renders).
 
 Two findings were **corrected** while implementing:
 

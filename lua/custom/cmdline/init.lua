@@ -13,6 +13,7 @@
 ---@type string  full module path, e.g. "custom.cmdline"
 local _pkg = (...)
 
+local cmdline_config = require(_pkg .. ".config")
 local colors = require(_pkg .. ".colors")
 local ui = require(_pkg .. ".ui")
 local vim_ui = require(_pkg .. ".vim_ui")
@@ -21,108 +22,18 @@ local nvim_utils = require("utils.nvim")
 local M = {}
 
 -- ---------------------------------------------------------------------------
--- Defaults
--- ---------------------------------------------------------------------------
-
-local DEFAULTS = {
-  replace_cmdline = true,
-  replace_search = true,
-  visual_range = true,
-
-  ui = {
-    width_ratio = 0.58,
-    max_width = 92,
-    min_width = 46,
-    -- Both keys written to ui.config; must match field names in ui.lua M.config.
-    -- (Previously only 'border_cmd' was set but MODE_INFO looked for 'border' —
-    -- silent mismatch.  Fixed: MODE_INFO now uses 'border_cmd' / 'border_search'.)
-    border_cmd = "rounded",
-    border_search = "rounded",
-    show_hint = true,
-  },
-
-  animation = { enabled = true, steps = 4, duration_ms = 75 },
-  completion = { debounce_ms = 35, auto_open = true, min_length = 1 },
-  syntax = { enable = true },
-  output = { min_width = 30, max_height_ratio = 0.60, default_wrap = false, enable_syntax = true },
-
-  range_preview = { enable = true, context = 2, max_lines = 8 },
-  live_preview = { enable = true },
-
-  nerd_font = nil,
-  keymaps = {},
-}
-
-local function validate_opts(opts)
-  vim.validate("opts", opts, "table", true)
-  if not opts then
-    return
-  end
-
-  local function section(name, value, fields)
-    vim.validate("opts." .. name, value, "table", true)
-    if not value then
-      return
-    end
-    for key, validator in pairs(fields) do
-      vim.validate(("opts.%s.%s"):format(name, key), value[key], validator, true)
-    end
-  end
-
-  section("ui", opts.ui, {
-    width_ratio = "number",
-    max_width = "number",
-    min_width = "number",
-    border_cmd = { "string", "table" },
-    border_search = { "string", "table" },
-    show_hint = "boolean",
-  })
-  section("animation", opts.animation, { enabled = "boolean", steps = "number", duration_ms = "number" })
-  section("completion", opts.completion, { debounce_ms = "number", auto_open = "boolean", min_length = "number" })
-  section("syntax", opts.syntax, { enable = "boolean" })
-  section("output", opts.output, {
-    min_width = "number",
-    max_height_ratio = "number",
-    default_wrap = "boolean",
-    enable_syntax = "boolean",
-  })
-  section("range_preview", opts.range_preview, { enable = "boolean", context = "number", max_lines = "number" })
-  section("live_preview", opts.live_preview, { enable = "boolean" })
-  vim.validate("opts.keymaps", opts.keymaps, "table", true)
-end
-
--- ---------------------------------------------------------------------------
 -- setup()
 -- ---------------------------------------------------------------------------
 
 ---Configure and activate nvim-cmdline.
 ---@param opts table?  Partial config merged over defaults.
 function M.setup(opts)
-  validate_opts(opts)
-  opts = opts or {}
-  local cfg = vim.tbl_deep_extend("force", DEFAULTS, opts)
+  -- Defaults, validation and the user-facing -> runtime key mapping all live in
+  -- config.lua, so there is exactly one place to change when a field is added.
+  local cfg = cmdline_config.resolve(opts)
+  ui.config = cmdline_config.to_ui_config(cfg)
 
-  -- Merge into ui.config.
-  -- Key names here MUST match field names in ui.lua M.config.
-  ui.config = vim.tbl_deep_extend("force", ui.config, {
-    width_ratio = cfg.ui.width_ratio,
-    max_width = cfg.ui.max_width,
-    min_width = cfg.ui.min_width,
-    animation = cfg.animation,
-    border_cmd = cfg.ui.border_cmd,
-    border_search = cfg.ui.border_search,
-    show_hint = cfg.ui.show_hint,
-    nerd_font = cfg.nerd_font,
-    completion = cfg.completion,
-    syntax = cfg.syntax,
-    output = cfg.output,
-    range_preview = cfg.range_preview,
-    live_preview = cfg.live_preview,
-    keymaps = vim.tbl_deep_extend("force", ui.config.keymaps, cfg.keymaps),
-  })
-
-  colors.setup_highlights()
-  pcall(colors.setup_preview_highlights)
+  colors.refresh()
 
   -- Override vim.ui.input / vim.ui.select with floating popups.
   vim_ui.setup()
@@ -171,6 +82,18 @@ function M.setup(opts)
   })
 
   nvim_utils.command("NvimCmdlineClose", ui.close, {})
+  nvim_utils.command("NvimCmdlineErrors", function()
+    -- Decoration failures are non-fatal by design, so they are recorded rather
+    -- than raised.  This is how you see them.
+    local log = require(_pkg .. ".log")
+    vim.api.nvim_echo(
+      vim.tbl_map(function(line)
+        return { line .. "\n" }
+      end, log.render()),
+      true,
+      {}
+    )
+  end, {})
   nvim_utils.command("NvimCmdlineLastOutput", function()
     require(_pkg .. ".output").show_last()
   end, {})

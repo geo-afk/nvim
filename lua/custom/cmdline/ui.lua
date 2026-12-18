@@ -25,6 +25,8 @@ local output = require(_pkg .. ".output")
 
 local project = require(_pkg .. ".project")
 local context = require(_pkg .. ".context")
+local cmdline_config = require(_pkg .. ".config")
+local log = require(_pkg .. ".log")
 
 -- ---------------------------------------------------------------------------
 -- Namespaces
@@ -56,48 +58,17 @@ local state = {
 
 -- ---------------------------------------------------------------------------
 -- Config
+--
+-- Defaults live in config.lua; this is the flattened runtime view of them.
+-- setup() overwrites it with the user's resolved config.  Do not add literals
+-- here -- they belong in config.lua, or the two drift (see F14 in
+-- docs/cmdline-eval.md).
 -- ---------------------------------------------------------------------------
-M.config = {
-  width_ratio = 0.58,
-  max_width = 92,
-  min_width = 52,
-  animation = { enabled = true, steps = 4, duration_ms = 72 },
-  border = { "╭", "─", "╮", "│", "╯", "─", "╰", "│" },
-  -- Set to true if your terminal font is a Nerd Font (enables icon glyphs).
-  -- Set to false for ASCII-only prompts.
-  -- When nil, auto-detects via vim.g.have_nerd_font.
-  nerd_font = nil,
-  completion = { debounce_ms = 80, auto_open = true, min_length = 1 },
-  syntax = { enable = true },
-  show_hint = true,
-  range_preview = { enable = true, context = 2, max_lines = 8 },
-  live_preview = { enable = true },
-  output = {
-    min_width = 30,
-    max_height_ratio = 0.60,
-    default_wrap = false,
-    enable_syntax = true,
-  },
-  keymaps = {
-    confirm = "<CR>",
-    dismiss = { "<Esc>", "<C-c>" },
-    complete = "<Tab>",
-    complete_prev = "<S-Tab>",
-    complete_show = "<C-d>",
-    hist_older = { "<Up>", "<C-p>" },
-    hist_newer = { "<Down>", "<C-n>" },
-    word_del = "<C-w>",
-    line_del = "<C-u>",
-    go_home = { "<C-a>", "<Home>" },
-    go_end = { "<C-e>", "<End>" },
-  },
-}
+M.config = cmdline_config.to_ui_config(cmdline_config.defaults)
 
 -- ---------------------------------------------------------------------------
 -- Mode metadata
 -- ---------------------------------------------------------------------------
--- PROMPT_LEN is now 0 as we use inline virtual text for the badge.
-local PROMPT_LEN = 0
 
 ---@class ModeInfo
 ---@field icon        string  nerd-font glyph (2 display cells)
@@ -196,8 +167,40 @@ local function get_col(w)
   return math.floor((vim.o.columns - w) / 2)
 end
 
-local function get_target_row()
-  return math.max(0, vim.o.lines - vim.o.cmdheight - 3)
+---True when a hint row will be drawn for `mode`.
+---Must agree with render_hint(), because the window height is sized from it:
+---virt_lines are NOT rendered in a window whose height is 1, which is why the
+---hint silently never appeared (F4 in docs/cmdline-eval.md).
+---@param mode string
+---@param width integer?  window width; defaults to the computed width
+---@return boolean
+local function wants_hint(mode, width)
+  if M.config.show_hint == false then
+    return false
+  end
+  local info = MODE_INFO[mode]
+  if not info or type(info.hint) ~= "table" or #info.hint == 0 then
+    return false
+  end
+  return (width or get_width()) >= 40
+end
+
+---Total text rows the input window needs: the input line, plus one for the
+---hint's virt_line when there is one.
+---@param mode string
+---@param width integer?
+---@return integer
+local function get_height(mode, width)
+  return wants_hint(mode, width) and 2 or 1
+end
+
+---Row the window's first border line sits on, so the whole float (border +
+---`height` text rows + border) ends just above the cmdline.
+---@param height integer?
+---@return integer
+local function get_target_row(height)
+  height = type(height) == "number" and height or 1
+  return math.max(0, vim.o.lines - vim.o.cmdheight - 2 - height)
 end
 
 local function truncate_label(text, max_len)
@@ -349,7 +352,8 @@ local function read_input(buf)
   return (vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1] or "")
 end
 
-local function write_input(buf, win, text)
+---@param col integer?  0-based byte column for the cursor; defaults to end of text
+local function write_input(buf, win, text, col)
   if state.in_write then
     return
   end
@@ -363,9 +367,25 @@ local function write_input(buf, win, text)
   state.last_write_text = text
   pcall(vim.api.nvim_buf_set_lines, buf, 0, 1, false, { text })
   if vim.api.nvim_win_is_valid(win) then
-    pcall(vim.api.nvim_win_set_cursor, win, { 1, #text })
+    local target = type(col) == "number" and math.max(0, math.min(col, #text)) or #text
+    pcall(vim.api.nvim_win_set_cursor, win, { 1, target })
   end
   state.in_write = false
+end
+
+---Current cursor column in the input window, as a 0-based byte offset.
+---@param win integer
+---@param text string
+---@return integer
+local function cursor_col(win, text)
+  if not vim.api.nvim_win_is_valid(win) then
+    return #text
+  end
+  local ok, pos = pcall(vim.api.nvim_win_get_cursor, win)
+  if not ok or type(pos) ~= "table" then
+    return #text
+  end
+  return math.max(0, math.min(pos[2] or #text, #text))
 end
 
 -- ---------------------------------------------------------------------------
@@ -384,15 +404,17 @@ local function render_badge(buf, info, subtype)
   local badge_text = nf and (" " .. icon) or (truncate_label(ascii_icon, 4))
   local arrow_icon = "  "
   
-  pcall(require("custom.ui.render").set_extmark, buf, NS_BADGE, 0, 0, {
-    virt_text = {
-      { badge_text, info.badge_hl },
-      { arrow_icon, "NvimCmdlinePromptIcon" },
-    },
-    virt_text_pos = "inline",
-    right_gravity = false,
-    priority = 60,
-  })
+  log.try("render_badge", function()
+    return require("custom.ui.render").set_extmark(buf, NS_BADGE, 0, 0, {
+      virt_text = {
+        { badge_text, info.badge_hl },
+        { arrow_icon, "NvimCmdlinePromptIcon" },
+      },
+      virt_text_pos = "inline",
+      right_gravity = false,
+      priority = 60,
+    })
+  end)
 end
 
 ---Return the correct window title for the current state.
@@ -404,46 +426,42 @@ get_title = function(info, subtype)
   return nf and info.title_nf or info.title
 end
 
----Keep prompt background consistent (behind the badge overlay).
+---Clear the prompt-background namespace.
+---
+---This used to paint a background span of width PROMPT_LEN, but PROMPT_LEN has
+---been 0 since the badge became inline virt_text, so the extmark covered zero
+---columns and drew nothing (F22).  The clear is kept because other code still
+---expects the namespace to be reset as the input changes.
 local function render_prompt_hl(buf)
   vim.api.nvim_buf_clear_namespace(buf, NS_PROMPT, 0, -1)
-  pcall(require("custom.ui.render").set_extmark, buf, NS_PROMPT, 0, 0, {
-    end_col = PROMPT_LEN,
-    hl_group = "NvimCmdlinePrompt",
-    priority = 50,
-  })
 end
 
 ---Right-aligned search counter as eol virt_text.
 local function render_counter(buf, count)
   vim.api.nvim_buf_clear_namespace(buf, NS_COUNTER, 0, -1)
   local label, hl = search.counter_label(count)
-  pcall(require("custom.ui.render").set_extmark, buf, NS_COUNTER, 0, 0, {
-    virt_text = { { label, hl } },
-    virt_text_pos = "eol",
-    priority = 100,
-  })
+  log.try("render_counter", function()
+    return require("custom.ui.render").set_extmark(buf, NS_COUNTER, 0, 0, {
+      virt_text = { { label, hl } },
+      virt_text_pos = "eol",
+      priority = 100,
+    })
+  end)
 end
 
----Hint line below the input via virt_lines (Nvim 0.10+ only).
+---Hint row, drawn as a virt_line under the input.
+---
+---Only called when wants_hint() is true, because the window must already be
+---2 rows tall for a virt_line to be rendered at all.
 local function render_hint(buf, info, subtype)
   vim.api.nvim_buf_clear_namespace(buf, NS_HINT, 0, -1)
-  
-  -- Responsive check: hide hints if window is too narrow
+
   local win_w = state.win and vim.api.nvim_win_get_width(state.win) or get_width()
-  if M.config.show_hint == false or win_w < 40 then
-    return
-  end
-  local hint = info.hint
-  if type(hint) ~= "table" then
-    pcall(require("custom.ui.render").set_extmark, buf, NS_HINT, 0, 0, {
-      virt_lines = { { { tostring(hint or ""), "NvimCmdlineHint" } } },
-      virt_lines_above = false,
-      priority = 5,
-    })
+  if not wants_hint(state.mode, win_w) then
     return
   end
 
+  local hint = info.hint
   local key_hl = get_hint_key_hl(state.mode, subtype)
   local chunks = { { "  ", "NvimCmdlineHintPad" } }
   for i, pair in ipairs(hint) do
@@ -455,11 +473,13 @@ local function render_hint(buf, info, subtype)
   end
   chunks[#chunks + 1] = { "  ", "NvimCmdlineHintPad" }
 
-  pcall(require("custom.ui.render").set_extmark, buf, NS_HINT, 0, 0, {
-    virt_lines = { chunks },
-    virt_lines_above = false,
-    priority = 5,
-  })
+  log.try("render_hint", function()
+    return require("custom.ui.render").set_extmark(buf, NS_HINT, 0, 0, {
+      virt_lines = { chunks },
+      virt_lines_above = false,
+      priority = 5,
+    })
+  end)
 end
 
 ---Update the window border title (called when subtype changes).
@@ -467,12 +487,14 @@ local function render_title(win, info, subtype)
   if not vim.api.nvim_win_is_valid(win) then
     return
   end
-  pcall(vim.api.nvim_win_set_config, win, {
-    title = get_title_chunks(state.mode, info, subtype),
-    title_pos = "left",
-    footer = get_footer_chunks(state.mode, subtype),
-    footer_pos = "right",
-  })
+  log.try("render_title", function()
+    return vim.api.nvim_win_set_config(win, {
+      title = get_title_chunks(state.mode, info, subtype),
+      title_pos = "left",
+      footer = get_footer_chunks(state.mode, subtype),
+      footer_pos = "right",
+    })
+  end)
 end
 
 -- ---------------------------------------------------------------------------
@@ -628,35 +650,72 @@ end
 local _blink_cache = nil
 local _blink_checked = false
 
-local blink_was_enabled = nil
-local function blink_set_enabled(enable)
+-- State blink was in before we suppressed it, so closing the cmdline restores
+-- that rather than unconditionally switching it on.  Previously this stored a
+-- literal `true` and re-enabled blink on close even if the user had turned it
+-- off themselves (F15 in docs/cmdline-eval.md).
+local blink_prev_enabled = nil ---@type boolean|nil
+
+---@return table|false
+local function get_blink()
   if not _blink_checked then
     local ok, mod = pcall(require, "blink.cmp")
     _blink_cache = (ok and type(mod) == "table") and mod or false
     _blink_checked = true
   end
-  local blink = _blink_cache
+  return _blink_cache
+end
+
+---Read blink's current enabled state, or nil when it cannot be determined.
+---@param blink table
+---@return boolean|nil
+local function blink_is_enabled(blink)
+  if type(blink.is_enabled) == "function" then
+    local ok, v = pcall(blink.is_enabled)
+    if ok and type(v) == "boolean" then
+      return v
+    end
+  end
+  -- Fall back to the global the set_enabled-less path writes.
+  if type(vim.g.blink_cmp_enabled) == "boolean" then
+    return vim.g.blink_cmp_enabled
+  end
+  return nil
+end
+
+---@param blink table
+---@param value boolean
+local function blink_apply(blink, value)
+  if type(blink.set_enabled) == "function" then
+    pcall(blink.set_enabled, value)
+  else
+    vim.g.blink_cmp_enabled = value or nil
+  end
+end
+
+---@param enable boolean  true to restore, false to suppress
+local function blink_set_enabled(enable)
+  local blink = get_blink()
   if not blink then
     return
   end
 
   if enable then
-    if blink_was_enabled ~= nil then
-      if type(blink.set_enabled) == "function" then
-        pcall(blink.set_enabled, true)
-      else
-        vim.g.blink_cmp_enabled = nil
-      end
-      blink_was_enabled = nil
+    -- Only act if we were the one who suppressed it.
+    if blink_prev_enabled ~= nil then
+      blink_apply(blink, blink_prev_enabled)
+      blink_prev_enabled = nil
     end
-  else
-    blink_was_enabled = true
-    if type(blink.set_enabled) == "function" then
-      pcall(blink.set_enabled, false)
-    else
-      vim.g.blink_cmp_enabled = false
-    end
+    return
   end
+
+  -- Remember what to go back to.  Default to true only when blink gives us no
+  -- way to ask, which matches its own default.
+  if blink_prev_enabled == nil then
+    local current = blink_is_enabled(blink)
+    blink_prev_enabled = current == nil and true or current
+  end
+  blink_apply(blink, false)
 end
 
 -- ---------------------------------------------------------------------------
@@ -784,7 +843,7 @@ local function execute(buf, mode)
           command = input,
           border = M.config.border_cmd or M.config.border,
           max_width = get_width(),
-          target_row = get_target_row(),
+          target_row = get_target_row(get_height(mode)),
           config = M.config.output,
         })
       end
@@ -796,6 +855,57 @@ local function execute(buf, mode)
       search.commit(input, dir)
     end)
   end
+end
+
+-- ---------------------------------------------------------------------------
+-- Completion sources
+--
+-- cmd mode completes an ex-command token: candidates come from getcompletion()
+-- and only the token is replaced, so ":lua vim.ap" + "api" -> ":lua vim.api".
+--
+-- search mode completes a whole pattern from buffer words, so the accepted
+-- word replaces the entire input and the match counter must be recomputed.
+-- ---------------------------------------------------------------------------
+
+---@param mode string
+---@return { fetch:fun(input:string, explicit:boolean):string[], apply:fun(input:string, sel:string):string, query:fun(input:string):string, prefix:fun(input:string):string, on_accept:fun(text:string)? }
+local function completion_source(mode)
+  if mode == "search_fwd" or mode == "search_bwd" then
+    local dir = mode == "search_fwd" and "/" or "?"
+    return {
+      fetch = function(input)
+        return completion.get_buffer_words(input)
+      end,
+      apply = function(_, sel)
+        return sel
+      end,
+      query = function(input)
+        return input
+      end,
+      prefix = function()
+        return ""
+      end,
+      on_accept = function(text)
+        if state.buf and vim.api.nvim_buf_is_valid(state.buf) then
+          render_counter(state.buf, search.update(text, dir, state.prev_win))
+        end
+      end,
+    }
+  end
+
+  return {
+    fetch = function(input, explicit)
+      return completion.get_completions(input, { explicit = explicit })
+    end,
+    apply = context.apply_selection,
+    query = function(input)
+      return context.get_context(input).fragment
+    end,
+    prefix = function(input)
+      local ctx = context.get_context(input)
+      return ctx.head .. ctx.qualifier
+    end,
+  }
 end
 
 -- ---------------------------------------------------------------------------
@@ -851,70 +961,81 @@ local function setup_keymaps(buf, win, mode, info)
   end
   km(buf, kc.dismiss, dismiss)
 
-  -- Completion (cmd mode)
-  if mode == "cmd" then
-    local function do_complete(forward)
-      if state.cancel_complete then
-        state.cancel_complete()
-      end
-      completion.lock()
-      local input = read_input(buf)
+  -- ── Completion ────────────────────────────────────────────────────────────
+  -- Previously this whole block was gated on `mode == "cmd"`, while
+  -- setup_autocmds() opened a buffer-word popup in search mode too.  The
+  -- result was a popup that <Tab> could not navigate and <CR> could not
+  -- accept (F5 in docs/cmdline-eval.md).  The source and the insertion rule
+  -- differ per mode, so they are parameterised rather than skipped.
+  local source = completion_source(mode)
 
-      if completion.is_open() then
-        local sel = forward and completion.select_next() or completion.select_prev()
-        if sel then
-          write_input(buf, win, context.apply_selection(input, sel))
-          render_prompt_hl(buf)
-          render_badge(buf, info, state.current_subtype)
-        end
-      else
-        completion.unlock()
-        local items = completion.get_completions(input, { explicit = true })
-        if #items == 1 then
-          write_input(buf, win, context.apply_selection(input, items[1]))
-          render_prompt_hl(buf)
-          render_badge(buf, info, state.current_subtype)
-          completion.unlock()
-        elseif #items > 1 then
-          local ctx = context.get_context(input)
-          local query = ctx.fragment
-          local prefix = ctx.head .. ctx.qualifier
-          completion.open(win, items, query, prefix, state.target_row, PROMPT_LEN, mode)
-          completion.lock()
-          local sel = forward and completion.select_next() or completion.select_prev()
-          if sel then
-            write_input(buf, win, context.apply_selection(input, sel))
-            render_prompt_hl(buf)
-            render_badge(buf, info, state.current_subtype)
-          end
-        else
-          completion.unlock()
-        end
+  local function refresh_decorations()
+    render_prompt_hl(buf)
+    render_badge(buf, info, state.current_subtype)
+  end
+
+  ---Write `sel` into the input and update everything that depends on it.
+  local function accept(input, sel)
+    write_input(buf, win, source.apply(input, sel))
+    refresh_decorations()
+    if source.on_accept then
+      source.on_accept(read_input(buf))
+    end
+  end
+
+  local function do_complete(forward)
+    if state.cancel_complete then
+      state.cancel_complete()
+    end
+    completion.lock()
+    local input = read_input(buf)
+
+    if completion.is_open() then
+      local sel = forward and completion.select_next() or completion.select_prev()
+      if sel then
+        accept(input, sel)
       end
+      return
     end
 
-    km_i(buf, kc.complete, function()
-      do_complete(true)
-    end)
-    km_i(buf, kc.complete_prev, function()
-      do_complete(false)
-    end)
+    completion.unlock()
+    local items = source.fetch(input, true)
 
-    km_i(buf, kc.complete_show, function()
-      if state.cancel_complete then
-        state.cancel_complete()
-      end
+    if #items == 1 then
+      accept(input, items[1])
       completion.unlock()
-      local input = read_input(buf)
-      local items = completion.get_completions(input, { explicit = true })
-      if #items > 0 then
-        local ctx = context.get_context(input)
-        completion.open(win, items, ctx.fragment, ctx.head .. ctx.qualifier, state.target_row, PROMPT_LEN, mode)
-      else
-        completion.close()
+    elseif #items > 1 then
+      completion.open(win, items, source.query(input), source.prefix(input), state.target_row, mode)
+      completion.lock()
+      local sel = forward and completion.select_next() or completion.select_prev()
+      if sel then
+        accept(input, sel)
       end
-    end)
+    else
+      completion.unlock()
+    end
   end
+
+  km_i(buf, kc.complete, function()
+    do_complete(true)
+  end)
+  km_i(buf, kc.complete_prev, function()
+    do_complete(false)
+  end)
+
+  km_i(buf, kc.complete_show, function()
+    if state.cancel_complete then
+      state.cancel_complete()
+    end
+    completion.unlock()
+    local input = read_input(buf)
+    local items = source.fetch(input, true)
+    if #items > 0 then
+      completion.open(win, items, source.query(input), source.prefix(input), state.target_row, mode)
+    else
+      completion.close()
+    end
+  end)
 
   -- History
   local hist_type = mode == "cmd" and ":" or (mode == "search_fwd" and "/" or "?")
@@ -950,16 +1071,21 @@ local function setup_keymaps(buf, win, mode, info)
   end)
 
   km_i(buf, kc.word_del, function()
-    write_input(buf, win, (read_input(buf):gsub("[^%s]+%s*$", "")))
+    local line = read_input(buf)
+    local text, col = context.delete_word_before(line, cursor_col(win, line))
+    write_input(buf, win, text, col)
+    state.saved_input = text
     render_prompt_hl(buf)
   end)
 
   km_i(buf, kc.line_del, function()
-    state.saved_input = ""
-    write_input(buf, win, "")
+    local line = read_input(buf)
+    local text, col = context.delete_before(line, cursor_col(win, line))
+    write_input(buf, win, text, col)
+    state.saved_input = text
     completion.close()
     close_range_preview()
-    if mode == "search_fwd" or mode == "search_bwd" then
+    if (mode == "search_fwd" or mode == "search_bwd") and text == "" then
       search.cancel(state.saved_search_reg, state.saved_hlsearch)
       render_counter(buf, { current = 0, total = 0, incomplete = false })
     end
@@ -1010,6 +1136,10 @@ local function setup_autocmds(buf, win, mode, info)
   local ag = vim.api.nvim_create_augroup("NvimCmdlineBuffer_" .. tostring(buf), { clear = true })
   state.augroup = ag
 
+  -- Same source the keymaps use, so the auto-opened popup and the <Tab>-opened
+  -- popup are always the same list (F5).
+  local source = completion_source(mode)
+
   local function do_update(input)
     if not state.win or not vim.api.nvim_buf_is_valid(buf) then
       return
@@ -1020,34 +1150,27 @@ local function setup_autocmds(buf, win, mode, info)
       preview.update(input, state.prev_win)
     end
 
-    if mode == "cmd" then
-      if input == "" or #input < M.config.completion.min_length then
-        completion.close()
-        return
-      end
-      if not M.config.completion.auto_open then
-        return
-      end
-      local items = completion.get_completions(input)
-      if #items > 0 then
-        local ctx = context.get_context(input)
-        completion.open(win, items, ctx.fragment, ctx.head .. ctx.qualifier, state.target_row, PROMPT_LEN, mode)
-      else
-        completion.close()
-      end
-    elseif mode == "search_fwd" or mode == "search_bwd" then
+    -- Search modes drive hlsearch and the match counter on every keystroke.
+    if mode == "search_fwd" or mode == "search_bwd" then
       local dir = mode == "search_fwd" and "/" or "?"
-      local count = search.update(input, dir, state.prev_win)
-      render_counter(buf, count)
+      render_counter(buf, search.update(input, dir, state.prev_win))
+    end
 
-      if M.config.completion.auto_open and #input >= M.config.completion.min_length then
-        local words = completion.get_buffer_words(input)
-        if #words > 0 then
-          completion.open(win, words, input, "", state.target_row, PROMPT_LEN, mode)
-        else
-          completion.close()
-        end
-      end
+    -- Completion goes through the same source as <Tab>, so the popup the user
+    -- sees while typing is always one they can actually operate (F5).
+    if input == "" or #input < M.config.completion.min_length then
+      completion.close()
+      return
+    end
+    if not M.config.completion.auto_open then
+      return
+    end
+
+    local items = source.fetch(input, false)
+    if #items > 0 then
+      completion.open(win, items, source.query(input), source.prefix(input), state.target_row, mode)
+    else
+      completion.close()
     end
   end
 
@@ -1169,7 +1292,11 @@ function M.open(mode, opts)
 
   local width = get_width()
   local col = get_col(width)
-  local target_row = get_target_row()
+  -- The window needs a second text row when a hint will be drawn: virt_lines
+  -- are not rendered at height 1 (F4).  target_row shifts up to match, so the
+  -- float still ends just above the cmdline.
+  local height = get_height(mode, width)
+  local target_row = get_target_row(height)
   local default = type(opts.default) == "string" and opts.default or ""
 
   state.target_row = target_row
@@ -1206,7 +1333,7 @@ function M.open(mode, opts)
     row = start_row,
     col = col,
     width = width,
-    height = 1,
+    height = height,
     style = "minimal",
     border = border,
     title = title_text,

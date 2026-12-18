@@ -182,6 +182,49 @@ function M.rank(items, query)
 end
 
 -- ---------------------------------------------------------------------------
+-- Line editing
+--
+-- These used to operate on the whole line regardless of where the cursor was:
+-- <C-w> always deleted the LAST word on the line and <C-u> always cleared all
+-- of it, so editing anywhere but the end silently destroyed the wrong text
+-- (F6).  Native cmdline deletes only what is before the cursor.
+-- ---------------------------------------------------------------------------
+
+---Delete the word before `col` (a 0-based byte column), as c_CTRL-W does.
+---Trailing whitespace before the cursor goes first, then the run of
+---non-whitespace before that.
+---@param line string
+---@param col  integer  0-based byte column of the cursor
+---@return string new_line
+---@return integer new_col
+function M.delete_word_before(line, col)
+  if type(line) ~= "string" then
+    return "", 0
+  end
+  col = math.max(0, math.min(type(col) == "number" and col or #line, #line))
+
+  local before, after = line:sub(1, col), line:sub(col + 1)
+  -- Strip trailing whitespace, then one word.
+  local stripped = before:gsub("%s+$", "")
+  stripped = stripped:gsub("[^%s]+$", "")
+
+  return stripped .. after, #stripped
+end
+
+---Delete everything before `col`, as c_CTRL-U does.
+---@param line string
+---@param col  integer  0-based byte column of the cursor
+---@return string new_line
+---@return integer new_col
+function M.delete_before(line, col)
+  if type(line) ~= "string" then
+    return "", 0
+  end
+  col = math.max(0, math.min(type(col) == "number" and col or #line, #line))
+  return line:sub(col + 1), 0
+end
+
+-- ---------------------------------------------------------------------------
 -- Expensive completion gating
 -- ---------------------------------------------------------------------------
 

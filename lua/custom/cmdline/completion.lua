@@ -732,9 +732,8 @@ end
 ---@param query       string
 ---@param prefix      string
 ---@param cmdline_row integer?
----@param gutter      integer?   (unused; kept for call-site compatibility)
 ---@param mode        string?
-function M.open(parent_win, items, query, prefix, cmdline_row, gutter, mode)
+function M.open(parent_win, items, query, prefix, cmdline_row, mode)
   if state.locked then
     return
   end
