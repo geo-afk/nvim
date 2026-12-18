@@ -205,7 +205,13 @@ local function apply_substitute_preview(buf, parsed, first, last)
       })
 
       if parsed.replacement ~= "" then
-        local rep = parsed.replacement:gsub("\\0", line:sub(abs_ms + 1, abs_me)):gsub("&", line:sub(abs_ms + 1, abs_me))
+        -- The matched text goes in as gsub()'s REPLACEMENT argument, where "%"
+        -- is a capture reference.  Unescaped, a match containing "%" silently
+        -- ate the rest of the replacement (match "50%", replacement "X\0Y"
+        -- produced "X50", losing "%Y"), and a match containing "%1" would
+        -- splice in a capture.  Escape it to a literal.
+        local matched = line:sub(abs_ms + 1, abs_me):gsub("%%", "%%%%")
+        local rep = parsed.replacement:gsub("\\0", matched):gsub("&", matched)
 
         if HAS_INLINE then
           pcall(require("custom.ui.render").set_extmark, buf, NS_REPLACE, lnum - 1, abs_ms, {

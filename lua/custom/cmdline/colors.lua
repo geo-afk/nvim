@@ -88,10 +88,21 @@ end
 ---Update the accent color based on project context.
 ---@param color string?
 function M.update_accent(color)
-  if color then
-    P.accent = color
+  -- setup_highlights() issues 148 nvim_set_hl calls.  It used to run on every
+  -- ":" press via ui.open(); the accent only actually changes when the cwd
+  -- moves to a project of a different type, so bail out when nothing changed.
+  if color == nil or color == P.accent then
+    return
   end
+  P.accent = color
   M.setup_highlights()
+end
+
+---Force a full re-apply regardless of the current accent.
+---Used by the ColorScheme hook, where every group must be rewritten.
+function M.refresh()
+  M.setup_highlights()
+  pcall(M.setup_preview_highlights)
 end
 
 -- ---------------------------------------------------------------------------

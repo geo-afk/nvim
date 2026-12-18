@@ -130,8 +130,10 @@ function M.setup(opts)
   nvim_utils.autocmd("ColorScheme", {
     group = "NvimCmdlineColors",
     callback = function()
-      colors.setup_highlights()
-      pcall(colors.setup_preview_highlights)
+      -- refresh() rewrites every group unconditionally. update_accent() must
+      -- not be used here: it short-circuits when the accent is unchanged, and
+      -- a colorscheme change invalidates the groups, not the accent.
+      colors.refresh()
     end,
   })
 

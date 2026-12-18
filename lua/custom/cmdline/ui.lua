@@ -24,6 +24,7 @@ local preview = require(_pkg .. ".preview")
 local output = require(_pkg .. ".output")
 
 local project = require(_pkg .. ".project")
+local context = require(_pkg .. ".context")
 
 -- ---------------------------------------------------------------------------
 -- Namespaces
@@ -334,48 +335,6 @@ local function get_footer_chunks(mode, subtype)
   end
 
   return chunks
-end
-
-local function find_completion_boundary(input)
-  for i = #input, 1, -1 do
-    local ch = input:sub(i, i)
-    if ch:match("[%s=,(]") then
-      return i
-    end
-  end
-  return 0
-end
-
-local function get_completion_context(input)
-  input = type(input) == "string" and input or ""
-  local boundary = find_completion_boundary(input)
-  local head = input:sub(1, boundary)
-  local token = input:sub(boundary + 1)
-  local qualifier, fragment = token:match("^(.*[%.:])([^. :]*)$")
-
-  return {
-    head = head,
-    token = token,
-    qualifier = qualifier or "",
-    fragment = fragment or token,
-  }
-end
-
-local function apply_completion_selection(input, selection)
-  local ctx = get_completion_context(input)
-
-  if selection:sub(1, #ctx.token) == ctx.token then
-    return ctx.head .. selection
-  end
-
-  if ctx.qualifier ~= "" then
-    if selection:sub(1, #ctx.qualifier) == ctx.qualifier then
-      return ctx.head .. selection
-    end
-    return ctx.head .. ctx.qualifier .. selection
-  end
-
-  return ctx.head .. selection
 end
 
 -- ---------------------------------------------------------------------------
@@ -712,6 +671,7 @@ function M.close(skip_nohl)
     state.cancel_complete = nil
   end
   completion.close()
+  completion.reset_cache()
   close_range_preview()
   if M.config.live_preview and M.config.live_preview.enable then
     preview.clear(state.prev_win)
@@ -903,27 +863,27 @@ local function setup_keymaps(buf, win, mode, info)
       if completion.is_open() then
         local sel = forward and completion.select_next() or completion.select_prev()
         if sel then
-          write_input(buf, win, apply_completion_selection(input, sel))
+          write_input(buf, win, context.apply_selection(input, sel))
           render_prompt_hl(buf)
           render_badge(buf, info, state.current_subtype)
         end
       else
         completion.unlock()
-        local items = completion.get_completions(input)
+        local items = completion.get_completions(input, { explicit = true })
         if #items == 1 then
-          write_input(buf, win, apply_completion_selection(input, items[1]))
+          write_input(buf, win, context.apply_selection(input, items[1]))
           render_prompt_hl(buf)
           render_badge(buf, info, state.current_subtype)
           completion.unlock()
         elseif #items > 1 then
-          local ctx = get_completion_context(input)
+          local ctx = context.get_context(input)
           local query = ctx.fragment
           local prefix = ctx.head .. ctx.qualifier
           completion.open(win, items, query, prefix, state.target_row, PROMPT_LEN, mode)
           completion.lock()
           local sel = forward and completion.select_next() or completion.select_prev()
           if sel then
-            write_input(buf, win, apply_completion_selection(input, sel))
+            write_input(buf, win, context.apply_selection(input, sel))
             render_prompt_hl(buf)
             render_badge(buf, info, state.current_subtype)
           end
@@ -946,9 +906,9 @@ local function setup_keymaps(buf, win, mode, info)
       end
       completion.unlock()
       local input = read_input(buf)
-      local items = completion.get_completions(input)
+      local items = completion.get_completions(input, { explicit = true })
       if #items > 0 then
-        local ctx = get_completion_context(input)
+        local ctx = context.get_context(input)
         completion.open(win, items, ctx.fragment, ctx.head .. ctx.qualifier, state.target_row, PROMPT_LEN, mode)
       else
         completion.close()
@@ -1070,7 +1030,7 @@ local function setup_autocmds(buf, win, mode, info)
       end
       local items = completion.get_completions(input)
       if #items > 0 then
-        local ctx = get_completion_context(input)
+        local ctx = context.get_context(input)
         completion.open(win, items, ctx.fragment, ctx.head .. ctx.qualifier, state.target_row, PROMPT_LEN, mode)
       else
         completion.close()
@@ -1188,8 +1148,12 @@ function M.open(mode, opts)
     return -1
   end
 
-  colors.setup_highlights()
-  colors.setup_preview_highlights()
+  -- Highlights are defined once in setup() and re-applied on ColorScheme (see
+  -- init.lua).  They were previously redefined on every ":" press — 148
+  -- nvim_set_hl calls, three times over, because update_accent() below calls
+  -- setup_highlights() again.  update_accent() now no-ops when the accent is
+  -- unchanged, so the only remaining cost is a cwd-cached project lookup.
+  completion.reset_cache()
 
   -- Capture original window
   state.prev_win = (type(opts.prev_win) == "number" and vim.api.nvim_win_is_valid(opts.prev_win)) and opts.prev_win

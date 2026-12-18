@@ -14,6 +14,7 @@ $testEnvironment = @{
 $suites = @(
   "tests/audit_architecture_spec.lua"
   "tests/loader_spec.lua"
+  "tests/cmdline_spec.lua"
   "tests/explorer_move_spec.lua"
   "tests/explorer_search_spec.lua"
   "tests/explorer_ui_spec.lua"

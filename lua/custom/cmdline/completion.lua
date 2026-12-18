@@ -5,6 +5,10 @@ local M = {}
 
 local NS = vim.api.nvim_create_namespace("nvim_cmdline_completion")
 
+local _pkg = (...):match("^(.+)%.[^.]+$")
+  or error("[nvim-cmdline] completion.lua must be loaded as a submodule")
+local context = require(_pkg .. ".context")
+
 local HAS_RIGHT_ALIGN = vim.fn.has("nvim-0.9") == 1
 
 -- ---------------------------------------------------------------------------
@@ -139,59 +143,6 @@ local function guess_kind(item, prefix)
   end
 
   return KINDS.command
-end
-
--- ---------------------------------------------------------------------------
--- Fuzzy scoring (case-insensitive)
--- ---------------------------------------------------------------------------
-
-local function fuzzy_score(str, query)
-  if not query or query == "" then
-    return 1
-  end
-
-  local sl = str:lower()
-  local ql = query:lower()
-  local qi = 1
-  local score = 0
-  local consecutive = 0
-  local last_ci = -2
-
-  for ci = 1, #sl do
-    if qi > #ql then
-      break
-    end
-    if sl:sub(ci, ci) == ql:sub(qi, qi) then
-      if ci == last_ci + 1 then
-        consecutive = consecutive + 1
-        score = score + consecutive * 3
-      else
-        consecutive = 1
-        score = score + 1
-      end
-      if ci == 1 then
-        score = score + 8
-      end
-      if ci > 1 then
-        local prev = sl:sub(ci - 1, ci - 1)
-        if prev == " " or prev == "_" or prev == "-" or prev == "." then
-          score = score + 4
-        end
-      end
-      last_ci = ci
-      qi = qi + 1
-    end
-  end
-
-  if qi > #ql then
-    if vim.startswith(sl, ql) then
-      score = score + 50
-    end
-    score = score - math.floor(#str / 8)
-    return math.max(1, score)
-  end
-
-  return nil
 end
 
 -- ---------------------------------------------------------------------------
@@ -621,52 +572,92 @@ end
 -- Public API
 -- ---------------------------------------------------------------------------
 
----@param text string
+-- ---------------------------------------------------------------------------
+-- getcompletion() memo
+--
+-- get_completions() is called from the debounced keystroke handler AND from the
+-- <Tab> / <C-d> handlers, so the same query is frequently asked for twice in a
+-- row.  getcompletion() is not cached by Neovim (a repeated shellcmd query
+-- costs the same 0.7 s every time), so we memoize per cmdline session.
+-- Cleared by M.reset_cache(), which ui.open()/ui.close() call.
+-- ---------------------------------------------------------------------------
+
+local _query_cache = {}
+local _query_cache_n = 0
+local QUERY_CACHE_MAX = 128
+
+---Drop the memoized getcompletion() results. Call when the cmdline opens or
+---closes, so a new session never sees stale candidates (new buffers, new files).
+function M.reset_cache()
+  _query_cache = {}
+  _query_cache_n = 0
+  kind_cache = {}
+end
+
+---@param query string
 ---@return string[]
-function M.get_completions(text)
+local function getcompletion_cached(query)
+  local hit = _query_cache[query]
+  if hit then
+    return hit
+  end
+
+  local ok, items = pcall(vim.fn.getcompletion, query, "cmdline")
+  items = (ok and type(items) == "table") and items or {}
+
+  if _query_cache_n >= QUERY_CACHE_MAX then
+    _query_cache = {}
+    _query_cache_n = 0
+  end
+  _query_cache[query] = items
+  _query_cache_n = _query_cache_n + 1
+
+  return items
+end
+
+---Candidates for `text`, ranked against the token being completed.
+---
+---@param text string
+---@param opts table?  { explicit = boolean }  true for <Tab>/<C-d>, which
+---                    bypass the "too slow for a keystroke" gate and accept
+---                    the cost the user explicitly asked for.
+---@return string[]
+function M.get_completions(text, opts)
   if type(text) ~= "string" or text == "" then
     return {}
   end
 
-  local word = text:match("[^%s=]+$") or text
-  local base = text:match("^(.*[%s=])") or ""
-
-  local ok, items = pcall(vim.fn.getcompletion, text, "cmdline")
-  if not ok or type(items) ~= "table" then
+  local explicit = type(opts) == "table" and opts.explicit == true
+  if not explicit and context.is_expensive(text) then
+    -- Shell-command completion over $PATH: ~0.7 s synchronously. Wait until
+    -- the user has typed enough to narrow it, or until they press <Tab>.
     return {}
   end
 
-  if #items > 0 and word ~= "" then
-    local scored = {}
-    for _, item in ipairs(items) do
-      scored[#scored + 1] = { item = item, score = fuzzy_score(item, word) or 0 }
+  -- Same token split ui.lua uses, so the ranked query matches what
+  -- apply_selection() will later substitute.
+  local ctx = context.get_context(text)
+  local word = ctx.fragment
+
+  local items = getcompletion_cached(text)
+
+  if #items > 0 then
+    if word == "" then
+      return items
     end
-    table.sort(scored, function(a, b)
-      return a.score > b.score
-    end)
-    local out = {}
-    for _, v in ipairs(scored) do
-      out[#out + 1] = v.item
-    end
-    return out
+    local ranked = context.rank(items, word)
+    -- Neovim already filtered by prefix; if our fuzzy pass rejects everything
+    -- (an exotic completion type whose candidates do not contain the
+    -- fragment) keep Neovim's own list rather than showing nothing.
+    return #ranked > 0 and ranked or items
   end
 
-  if #items == 0 and #word >= 2 then
-    local ok2, broad = pcall(vim.fn.getcompletion, base, "cmdline")
-    if ok2 and type(broad) == "table" and #broad > 0 then
-      local scored = {}
-      for _, item in ipairs(broad) do
-        local s = fuzzy_score(item, word)
-        if s then
-          scored[#scored + 1] = { item = item, score = s }
-        end
-      end
-      table.sort(scored, function(a, b)
-        return a.score > b.score
-      end)
-      for _, v in ipairs(scored) do
-        items[#items + 1] = v.item
-      end
+  -- Nothing matched the full text: widen to the token's head and fuzzy-match.
+  -- This is a different query, not a repeat, so it is not redundant work.
+  if #word >= 2 then
+    local broad = getcompletion_cached(ctx.head .. ctx.qualifier)
+    if #broad > 0 then
+      return context.rank(broad, word)
     end
   end
 
@@ -721,30 +712,11 @@ function M.get_buffer_words(pattern)
   end
   refresh_word_cache()
 
-  local matches = {}
-  local pl = pattern:lower()
-  for _, w in ipairs(_word_cache) do
-    local s = fuzzy_score(w, pl)
-    if s then
-      matches[#matches + 1] = { word = w, score = s }
-    end
+  local ranked = context.rank(_word_cache, pattern)
+  if #ranked > 20 then
+    ranked = vim.list_slice(ranked, 1, 20)
   end
-
-  if #matches > 0 then
-    table.sort(matches, function(a, b)
-      if a.score ~= b.score then
-        return a.score > b.score
-      end
-      return #a.word < #b.word
-    end)
-    local out = {}
-    for i = 1, math.min(#matches, 20) do
-      out[i] = matches[i].word
-    end
-    return out
-  end
-
-  return {}
+  return ranked
 end
 
 function M.lock()
