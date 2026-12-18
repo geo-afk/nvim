@@ -53,8 +53,12 @@ local builds = {
   ["nvim-treesitter"] = function(name)
     run_plugin_command(name, "TSUpdate")
   end,
-  ["mason.nvim"] = function(name)
-    run_plugin_command(name, "MasonUpdate")
+  ["mason.nvim"] = function()
+    -- :MasonUpdate is created by `require("mason.api.command")`, which only
+    -- runs inside mason.setup(); mason.nvim ships no plugin/ directory, so
+    -- `packadd` + :MasonUpdate always failed with E492.  Flag it instead and
+    -- let plugins.mason refresh the registries right after it calls setup().
+    vim.g.mason_registry_update_pending = true
   end,
 }
 
@@ -245,7 +249,15 @@ loader.register({
   },
   -- LSP and completion stack.
   {
+    -- Must NOT be lazy: mason-tool-installer arms its `ensure_installed` run
+    -- from a VimEnter autocmd in its plugin/ file, so a module that loads on
+    -- :Mason (always after VimEnter) registers that autocmd too late for it
+    -- to ever fire.  mason.setup() is also what puts registries on
+    -- mason-registry and creates :MasonInstall/:MasonUpdate/:MasonLog.
+    -- `defer = true` loads it in the tick after the first screen is drawn;
+    -- the cmd/keys stubs stay so :Mason still works if it is hit earlier.
     mod = "plugins.mason",
+    defer = true,
     cmd = "Mason",
     keys = { { "<leader>pm", desc = "Mason UI" } },
   },

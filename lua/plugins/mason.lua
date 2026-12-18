@@ -34,6 +34,7 @@ local lsp_to_mason = {
   typos_lsp = "typos-lsp",
   clangd = "clangd",
   pyright = "pyright",
+  docker_language_server = "docker-language-server",
 }
 
 local mason_tools = {
@@ -90,6 +91,16 @@ mason.setup({
   pip = { upgrade_pip = true },
 })
 
+-- plugins/init.lua's PackChanged hook sets this when vim.pack installed or
+-- updated mason.nvim.  :MasonUpdate only exists now that setup() has required
+-- mason.api.command, so run it here rather than from the hook.
+if vim.g.mason_registry_update_pending then
+  vim.g.mason_registry_update_pending = nil
+  vim.schedule(function()
+    pcall(vim.cmd, "MasonUpdate")
+  end)
+end
+
 vim.keymap.set("n", "<leader>pm", "<cmd>Mason<CR>", { desc = "Mason UI" })
 
 local mlsp_ok, mason_lspconfig = pcall(require, "mason-lspconfig")
@@ -107,4 +118,15 @@ if mti_ok then
     run_on_start = true,
     start_delay = 2000,
   })
+
+  -- mason-tool-installer calls run_on_start() from a VimEnter autocmd in its
+  -- own plugin/ file -- and setup() does not call it.  This module loads in
+  -- the loader's deferred phase, i.e. after VimEnter, so vim.pack.add sources
+  -- that plugin/ file too late: the autocmd is registered for an event that
+  -- has already fired and never runs again.  Start the check ourselves in
+  -- that case (it honours run_on_start/start_delay), and leave it to the
+  -- plugin's own autocmd if we ever do load before VimEnter.
+  if vim.v.vim_did_enter == 1 then
+    mti.run_on_start()
+  end
 end
