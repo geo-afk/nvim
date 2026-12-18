@@ -426,6 +426,13 @@ get_title = function(info, subtype)
   return nf and info.title_nf or info.title
 end
 
+---Re-apply every decoration that a line replacement disturbs.
+---
+---Each handler used to re-render its own subset after write_input(), and every
+---one of them forgot render_hint().  Routing them all through here is what stops
+---that drifting again; forward-declared because render_* are defined below.
+local redecorate
+
 ---Clear the prompt-background namespace.
 ---
 ---This used to paint a background span of width PROMPT_LEN, but PROMPT_LEN has
@@ -477,9 +484,23 @@ local function render_hint(buf, info, subtype)
     return require("custom.ui.render").set_extmark(buf, NS_HINT, 0, 0, {
       virt_lines = { chunks },
       virt_lines_above = false,
+      -- write_input() replaces line 0 wholesale.  With default gravity the mark
+      -- is pushed to row 1, which is past the only line, so the virt_line stops
+      -- being drawn -- the hint vanished on <Up>, <Down>, <Tab> and on every
+      -- keystroke.  Left gravity keeps it on row 0.
+      right_gravity = false,
       priority = 5,
     })
   end)
+end
+
+---@param buf     integer
+---@param info    table
+---@param subtype table|nil
+redecorate = function(buf, info, subtype)
+  render_prompt_hl(buf)
+  render_badge(buf, info, subtype)
+  render_hint(buf, info, subtype)
 end
 
 ---Update the window border title (called when subtype changes).
@@ -970,8 +991,7 @@ local function setup_keymaps(buf, win, mode, info)
   local source = completion_source(mode)
 
   local function refresh_decorations()
-    render_prompt_hl(buf)
-    render_badge(buf, info, state.current_subtype)
+    redecorate(buf, info, state.current_subtype)
   end
 
   ---Write `sel` into the input and update everything that depends on it.
@@ -1054,8 +1074,7 @@ local function setup_keymaps(buf, win, mode, info)
     local e = history.older(hist_type)
     if e then
       write_input(buf, win, e)
-      render_prompt_hl(buf)
-      render_badge(buf, info, state.current_subtype)
+      redecorate(buf, info, state.current_subtype)
       update_counter_for(e)
     end
   end)
@@ -1065,8 +1084,7 @@ local function setup_keymaps(buf, win, mode, info)
     close_range_preview()
     local text = history.newer(hist_type) or state.saved_input
     write_input(buf, win, text)
-    render_prompt_hl(buf)
-    render_badge(buf, info, state.current_subtype)
+    redecorate(buf, info, state.current_subtype)
     update_counter_for(text)
   end)
 
@@ -1075,7 +1093,7 @@ local function setup_keymaps(buf, win, mode, info)
     local text, col = context.delete_word_before(line, cursor_col(win, line))
     write_input(buf, win, text, col)
     state.saved_input = text
-    render_prompt_hl(buf)
+    redecorate(buf, info, state.current_subtype)
   end)
 
   km_i(buf, kc.line_del, function()
@@ -1089,7 +1107,7 @@ local function setup_keymaps(buf, win, mode, info)
       search.cancel(state.saved_search_reg, state.saved_hlsearch)
       render_counter(buf, { current = 0, total = 0, incomplete = false })
     end
-    render_prompt_hl(buf)
+    redecorate(buf, info, state.current_subtype)
   end)
 
   km_i(buf, kc.go_home, function()
@@ -1193,7 +1211,7 @@ local function setup_autocmds(buf, win, mode, info)
         local was_tab = (input == state.last_write_text)
         state.last_write_text = nil
         if was_tab then
-          render_badge(buf, info, state.current_subtype)
+          redecorate(buf, info, state.current_subtype)
           return
         end
       end
@@ -1206,8 +1224,7 @@ local function setup_autocmds(buf, win, mode, info)
         local subtype = modes.detect_cmd(input)
         if subtype ~= state.current_subtype then
           state.current_subtype = subtype
-          render_badge(buf, info, subtype)
-          render_hint(buf, info, subtype)
+          redecorate(buf, info, subtype)
           render_title(win, info, subtype)
           apply_syntax(buf, subtype)
         end
@@ -1363,8 +1380,7 @@ function M.open(mode, opts)
   state.cancel_complete = nil
 
   -- ── Decorations ───────────────────────────────────────────────────────────
-  render_badge(buf, info, subtype)
-  render_hint(buf, info, subtype)
+  redecorate(buf, info, subtype)
 
   if mode == "search_fwd" or mode == "search_bwd" then
     render_counter(buf, { current = 0, total = 0, incomplete = false })

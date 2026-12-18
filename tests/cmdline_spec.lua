@@ -616,4 +616,96 @@ do
   end
 end
 
+-- ---------------------------------------------------------------------------
+-- The hint must survive editing, not just opening
+--
+-- write_input() replaces line 0 with nvim_buf_set_lines(buf, 0, 1, ...).  With
+-- default gravity that pushes a row-0 extmark to row 1 -- past the only line --
+-- so the virt_line stops being drawn.  The badge survived because every handler
+-- re-rendered it; none re-rendered the hint, so it vanished on <Up>, <Down>,
+-- <Tab> and plain typing.  Only visible once Phase 1 made the hint render at all.
+-- ---------------------------------------------------------------------------
+
+do
+  local ui = require("custom.cmdline.ui")
+  require("custom.cmdline.colors").setup_highlights()
+  local saved_anim, saved_hint = ui.config.animation.enabled, ui.config.show_hint
+  ui.config.animation.enabled = false
+  ui.config.show_hint = true
+
+  local function hint_rows(buf)
+    local n = 0
+    for _, ns in pairs(vim.api.nvim_get_namespaces()) do
+      for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
+        -- Only a mark still ON a real line is drawn.
+        if m[4] and m[4].virt_lines and m[2] < vim.api.nvim_buf_line_count(buf) then
+          n = n + #m[4].virt_lines
+        end
+      end
+    end
+    return n
+  end
+
+  local function callback_for(buf, lhs)
+    for _, m in ipairs(vim.api.nvim_buf_get_keymap(buf, "i")) do
+      if m.lhs:upper() == lhs then
+        return m.callback
+      end
+    end
+  end
+
+  vim.fn.histadd(":", "set number")
+  vim.fn.histadd(":", "write")
+
+  -- plain typing (a raw line replacement) must not strand the mark
+  local win = ui.open("cmd")
+  local buf = vim.api.nvim_win_get_buf(win)
+  assert_ok(hint_rows(buf) > 0, "hint must be drawable on open")
+  vim.api.nvim_buf_set_lines(buf, 0, 1, false, { "colorsch" })
+  assert_ok(hint_rows(buf) > 0, "hint must survive a line replacement (needs right_gravity = false)")
+  ui.close(true)
+
+  -- history
+  win = ui.open("cmd")
+  buf = vim.api.nvim_win_get_buf(win)
+  local up = callback_for(buf, "<UP>")
+  assert_ok(up ~= nil, "<Up> must be mapped")
+  up()
+  assert_ok(hint_rows(buf) > 0, "hint must survive <Up> (history)")
+  local down = callback_for(buf, "<DOWN>")
+  if down then
+    down()
+    assert_ok(hint_rows(buf) > 0, "hint must survive <Down> (history)")
+  end
+  ui.close(true)
+
+  -- completion
+  win = ui.open("cmd")
+  buf = vim.api.nvim_win_get_buf(win)
+  vim.api.nvim_buf_set_lines(buf, 0, 1, false, { "colorsch" })
+  vim.api.nvim_win_set_cursor(win, { 1, 8 })
+  local tab = callback_for(buf, "<TAB>")
+  assert_ok(tab ~= nil, "<Tab> must be mapped")
+  tab()
+  assert_ok(hint_rows(buf) > 0, "hint must survive <Tab> (completion)")
+  ui.close(true)
+
+  -- line editing
+  for _, key in ipairs({ "<C-W>", "<C-U>" }) do
+    win = ui.open("cmd")
+    buf = vim.api.nvim_win_get_buf(win)
+    vim.api.nvim_buf_set_lines(buf, 0, 1, false, { "set number" })
+    vim.api.nvim_win_set_cursor(win, { 1, 10 })
+    local fn = callback_for(buf, key)
+    if fn then
+      fn()
+      assert_ok(hint_rows(buf) > 0, ("hint must survive %s"):format(key))
+    end
+    ui.close(true)
+  end
+
+  ui.config.show_hint = saved_hint
+  ui.config.animation.enabled = saved_anim
+end
+
 print("cmdline_spec: ok")
