@@ -140,7 +140,13 @@ loader.register({
     defer = true,
     deps = { "config.ui" },
     config = function(cmdline)
-      cmdline.setup()
+      -- engine = "native": Neovim runs the cmdline and we only style ui2's
+      -- window, which restores c_CTRL-R, the c_CTRL-F cmdline-window, cmdline
+      -- blocks for :function/:if/:for, c_CTRL-V, :s///c, 'incsearch',
+      -- 'inccommand' and an interactive :!cmd -- none of which the float engine
+      -- can support, because it remaps ":" and Neovim never enters cmdline mode.
+      -- To go back to the floating prompt, change this to "float".
+      cmdline.setup({ engine = "native" })
     end,
   },
   {

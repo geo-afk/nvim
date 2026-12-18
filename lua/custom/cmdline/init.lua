@@ -48,6 +48,24 @@ function M.setup(opts)
     end,
   })
 
+  -- Engine-agnostic commands go in BEFORE the branch below.  The native path
+  -- returns early, and registering these after it meant native mode silently
+  -- lost every :NvimCmdline* command -- including :NvimCmdlineErrors, which is
+  -- the only way to read the log that native.lua itself writes to through
+  -- log.try().  Same defect as the tabline's aborted setup (docs/line-eval.md).
+  nvim_utils.command("NvimCmdlineErrors", function()
+    -- Decoration failures are non-fatal by design, so they are recorded rather
+    -- than raised.  This is how you see them.
+    local log = require(_pkg .. ".log")
+    vim.api.nvim_echo(
+      vim.tbl_map(function(line)
+        return { line .. "\n" }
+      end, log.render()),
+      true,
+      {}
+    )
+  end, {})
+
   -- The native engine lets Neovim own the cmdline, so the ":" "/" "?" remaps
   -- that route into the float must not be installed.
   local native = require(_pkg .. ".native")
@@ -96,18 +114,6 @@ function M.setup(opts)
   })
 
   nvim_utils.command("NvimCmdlineClose", ui.close, {})
-  nvim_utils.command("NvimCmdlineErrors", function()
-    -- Decoration failures are non-fatal by design, so they are recorded rather
-    -- than raised.  This is how you see them.
-    local log = require(_pkg .. ".log")
-    vim.api.nvim_echo(
-      vim.tbl_map(function(line)
-        return { line .. "\n" }
-      end, log.render()),
-      true,
-      {}
-    )
-  end, {})
   nvim_utils.command("NvimCmdlineLastOutput", function()
     require(_pkg .. ".output").show_last()
   end, {})

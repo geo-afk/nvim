@@ -557,12 +557,31 @@ ui2.enable({
       wmsg = "msg",
       typed_cmd = "cmd",
     },
-    cmd = { height = 0.12 },
+    -- msg.cmd.height was removed in 0.13 -> 'messagesopt' maxheight (below).
+
     dialog = { height = 0.38 },
-    msg = { height = 0.22, timeout = 4200 },
+    -- NOTE: ui2 removed the "msg.msg.timeout" key in Neovim 0.13; it now lives
+    -- in the 'messagesopt' option (set just below).  Passing it here makes
+    -- ui2.enable() raise, which took config.ui down with it -- and with it
+    -- custom.cmdline, which declares config.ui as a dependency.
+    msg = { height = 0.22 },
     pager = { height = 0.42 },
   },
 })
+
+-- Neovim 0.13 moved two ui2 keys into 'messagesopt' and removed them from
+-- ui2.enable(); passing either one makes enable() raise.
+--
+--   msg.cmd.height = 0.12  ->  maxheight:12   (percentage of 'lines')
+--   msg.msg.timeout = 4200 ->  no equivalent
+--
+-- 'messagesopt' has no "timeout" item despite what ui2's error text says; the
+-- nearest is wait:{n}, which :h messagesopt marks "Deprecated with ui2".  The
+-- 4200 ms auto-dismiss is therefore NOT carried over -- ui2 manages message
+-- dismissal itself.  history:{n} must always be present.
+pcall(function()
+  vim.o.messagesopt = "hit-enter,history:500,progress:c,maxheight:12"
+end)
 
 -- =============================================================================
 --  Message Routing
