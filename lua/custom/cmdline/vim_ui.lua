@@ -108,24 +108,14 @@ end
 -- Extra highlight definitions (supplement colors.lua without touching it)
 -- ---------------------------------------------------------------------------
 local function ensure_ui_hls()
-  -- Only define what colors.lua does not already provide.
+  -- Previously defined nine hard-coded hex fallbacks here, which drifted from
+  -- colors.lua and ignored the colourscheme (F18).  setup_highlights() below
+  -- derives the same groups from the palette, so just call that.
   local defined = vim.api.nvim_get_hl(0, { name = "NvimCmdlineUiTitleIcon" })
   if defined and (defined.fg or defined.bg) then
     return
   end
-  -- Fallback definitions so the module works standalone.
-  local function hl(name, opts)
-    vim.api.nvim_set_hl(0, name, opts)
-  end
-  hl("NvimCmdlineUiTitleIcon", { fg = 0x79c0ff, bg = 0x12243d, bold = true })
-  hl("NvimCmdlineUiTitleText", { fg = 0xd0d7de, bg = 0x12243d })
-  -- bg = NONE → transparent window body
-  hl("NvimCmdlineUiNormal", { fg = 0xe6edf3 })
-  hl("NvimCmdlineUiBorder", { fg = 0x84bdf7 })
-  hl("NvimCmdlineUiSel", { fg = 0xe6edf3, bg = 0x213a58, bold = true })
-  hl("NvimCmdlineUiSelCursor", { fg = 0xe6edf3, bg = 0x213a58, bold = true })
-  hl("NvimCmdlineUiPrompt", { fg = 0x58a6ff, bold = true })
-  hl("NvimCmdlineUiDim", { fg = 0x677189 })
+  pcall(M.setup_highlights)
 end
 
 -- ---------------------------------------------------------------------------

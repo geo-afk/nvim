@@ -71,28 +71,62 @@ end
 
 M.schedule_redraw = schedule_redraw
 
+---Rendered statusline for the current window, used to detect a settled pulse.
+---@return string
+local function render_signature()
+  local ok, out = pcall(builder.render, vim.api.nvim_get_current_win())
+  return ok and tostring(out) or ""
+end
+
+local function stop_anim_timer()
+  if anim_timer then
+    anim_timer:stop()
+    if not anim_timer:is_closing() then
+      anim_timer:close()
+    end
+    anim_timer = nil
+  end
+end
+
+---Redraw repeatedly until the rendered output settles.
+---
+---This used to fire `steps` redraws at `interval` ms unconditionally, on EVERY
+---ModeChanged and BufEnter -- five redrawstatus calls spread over 225 ms for a
+---mode pill whose colour changes once and instantly.  Nothing interpolates
+---between frames, so four of the five rendered byte-identical output.
+---It now stops as soon as two consecutive renders agree, which in the common
+---case is after the second tick.  (L5 in docs/line-eval.md.)
 local function pulse_redraw()
   if not opts_ref or not opts_ref.animation or not opts_ref.animation.enabled then
     schedule_redraw()
     return
   end
-  if anim_timer then
-    anim_timer:stop()
-    anim_timer:close()
-    anim_timer = nil
-  end
+
+  stop_anim_timer()
+
   local steps = opts_ref.animation.steps or 5
   local tick = 0
+  local last = nil ---@type string|nil
+
   anim_timer = uv.new_timer()
-  anim_timer:start(0, opts_ref.animation.interval or 45, vim.schedule_wrap(function()
-    tick = tick + 1
-    schedule_redraw()
-    if tick >= steps and anim_timer then
-      anim_timer:stop()
-      anim_timer:close()
-      anim_timer = nil
-    end
-  end))
+  anim_timer:start(
+    0,
+    opts_ref.animation.interval or 45,
+    vim.schedule_wrap(function()
+      tick = tick + 1
+      local sig = render_signature()
+      local settled = (last ~= nil and sig == last)
+      last = sig
+
+      if not settled then
+        schedule_redraw()
+      end
+
+      if settled or tick >= steps then
+        stop_anim_timer()
+      end
+    end)
+  )
 end
 
 -- ---------------------------------------------------------------------------

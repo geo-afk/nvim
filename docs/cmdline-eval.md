@@ -52,8 +52,35 @@ pre-existing `lightbulb_spec` failure. Closed: F4, F5, F6, F14, F15, F17, F22.
 - **F22** — removed the always-zero `PROMPT_LEN`/`gutter` parameters, and with them a
   `render_prompt_hl` extmark that had been painting a zero-width span.
 
-Still open: F3, F7, F8, F13, F16, F18–F21. F3 and F8 are Phase 3/4 work (they go away
-when the native cmdline renders).
+**Remaining items closed 2026-12-18.** F7, F13, F16, F18, F19, F20, F21.
+
+- **F7** — `execute()` closed with the slide-out still running and then scheduled the
+  command, so it ran against a prompt that was still open and focused, and the deferred
+  `stopinsert` landed ~52 ms later, possibly in the user's buffer. `close()` now takes
+  `immediate`, which `execute()` passes, and `stopinsert` is guarded to fire only while the
+  prompt buffer is still current — so `:startinsert`, `:normal! A` and snippets survive.
+- **F13** — the range preview reused one buffer instead of creating and destroying a float
+  per keystroke; it is discarded on close, not per keypress.
+- **F16** — found the actual collision: ui2 assigns its message windows
+  `cfg.zindex = 201 - i` (`vim/_core/ui2.lua:98`), i.e. 197–200, and the cmdline float used
+  **200** — an exact tie, so stacking between a message and the prompt was undefined. The
+  output float at 150 sat *below* every ui2 window. All of these now come from one
+  documented band in `config.lua` (`output 210 < range_preview 215 < input 220 <
+  completion 230 < prompt 250`), entirely above ui2's.
+- **F18** — nine hard-coded hex fallbacks in `vim_ui.lua` and one in `project.lua` replaced
+  by the palette. No colour literals remain outside `colors.lua`.
+- **F19** — `trunc`/`pad_to` (completion) and `truncate_label` (ui) merged into
+  `core/text.lua`. They were not equivalent: `truncate_label` counted **bytes**, so labels
+  of multi-byte glyphs were cut far too early.
+- **F20** — `vim.g.nvim_cmdline_no_animation` disables the slide without editing config.
+- **F21** — completion kind icons were always Nerd Font glyphs; `use_nerd_font()` gated only
+  the prompt badge, so without a Nerd Font every row showed a replacement box. ASCII
+  fallbacks added.
+
+Still open, and deliberately so: **F3**, **Phase 3** and **Phase 5** are blocked — they
+delete or rewire things only the native engine can replace, and `'inccommand'` / `'incsearch'`
+do not fire while `:` is remapped. **F8** is moot: it dissolves if the native engine is
+adopted and is unfixable if it is not.
 
 Two findings were **corrected** while implementing:
 

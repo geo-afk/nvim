@@ -104,13 +104,30 @@ widths. Not a finding.
 | L1 | **Fixed** | `BufModifiedSet` aborted `tabline.setup()`, losing 5 commands and the ColorScheme hook | `tabline/init.lua:180`; 0 of 150 events match | `OptionSet`/`modified`; commands registered first |
 | L2 | **Fixed** | Unguarded tabline eval bridge → `E5108` every redraw | `tabline/init.lua:34-39` vs `statusline/init.lua:101-108` | `pcall`, degrade to a marker |
 | L3 | High | No tests for 3,938 LOC, in a repo with a harness and now 19 suites | `tests/run.ps1` | `tests/line_spec.lua` added (this change) |
-| L4 | Medium | The LSP spinner runs a 150 ms `uv` timer that calls `redrawstatus` while any progress token is live. Upstream advises `vim.lsp.status()` is cheap and `redrawstatus` on `LspProgress` is the supported hook; a self-driven timer redraws even when nothing changed | `statusline/components/lsp.lua:79-106` | Drive off `LspProgress` and keep the timer only for the spinner glyph |
-| L5 | Medium | `statusline/init.lua` time-gates redraws at 16 ms, but `pulse_redraw()` fires `steps` redraws at `interval` ms regardless of whether anything changed | `statusline/init.lua:74-96` | Make the pulse stop early when the rendered string is unchanged |
+| L4 | **Withdrawn** | The LSP spinner runs a 150 ms `uv` timer that calls `redrawstatus` while any progress token is live. Upstream advises `vim.lsp.status()` is cheap and `redrawstatus` on `LspProgress` is the supported hook; a self-driven timer redraws even when nothing changed | `statusline/components/lsp.lua:79-106` | Drive off `LspProgress` and keep the timer only for the spinner glyph |
+| L5 | **Fixed** | `pulse_redraw()` fired `steps` redraws at `interval` ms on every `ModeChanged` and `BufEnter`, regardless of change. Nothing interpolates between frames, so four of five renders were byte-identical. Now stops as soon as two consecutive renders agree: **measured 7 → 3** `redrawstatus` calls per `ModeChanged` | `statusline/init.lua:74-96` | done |
 | L6 | Medium | The dirty-flag cache does not pay for itself (above). The layout pass is the fixed cost | measurements above | Cache the laid-out string keyed on (width, bufnr, active) rather than per component |
-| L7 | Low | `tabline/init.lua` uses augroup `TablinePlugin` while the statusline uses `CustomStatusline` | `tabline/init.lua:158` | Pick one convention |
+| L7 | **Fixed** | augroup renamed `TablinePlugin` → `CustomTabline` | `tabline/init.lua:158` | done |
 | L8 | Low | Mixed abstraction in `components/file.lua` (351 lines): path shortening, icon lookup, size formatting and variant assembly in one module | — | Split the pure formatters out, as `cmdline/core/` now does |
 
 ---
+
+## L4 withdrawn on re-examination
+
+L4 claimed the LSP spinner's 150 ms timer redraws "even when nothing changed". Reading it
+again: the timer self-stops when the last progress token clears, each tick genuinely
+advances the spinner glyph, and `redraw_fn` is the 16 ms-gated `schedule_redraw`. A redraw
+per frame is what an animated spinner requires. The upstream advice about `LspProgress` +
+`redrawstatus` concerns progress *messages*, which is a different mechanism. There is no
+defect here and no change was made.
+
+## A guard for the second 0.13 class
+
+The autocmd-event check caught `BufModifiedSet`. Nothing would have caught the removed ui2
+config keys, which were the more damaging of the two. `tests/line_spec.lua` now extracts the
+`ui2.enable()` argument from `lua/config/ui.lua`, re-applies it, and requires that it not
+raise; it also checks the `'messagesopt'` value is accepted. Reintroducing
+`msg.msg.timeout` fails the spec (verified).
 
 ## What was not checked
 

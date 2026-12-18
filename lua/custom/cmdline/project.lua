@@ -33,7 +33,8 @@ function M.detect()
     return cache.context
   end
 
-  local context = { type = "generic", color = "#58a6ff" }
+  -- Palette-sourced, not a literal (F18).
+  local context = { type = "generic", color = ACCENT_COLORS.generic }
 
   for _, pt in ipairs(PROJECT_TYPES) do
     if vim.fn.filereadable(cwd .. "/" .. pt.file) == 1 or vim.fn.isdirectory(cwd .. "/" .. pt.file) == 1 then

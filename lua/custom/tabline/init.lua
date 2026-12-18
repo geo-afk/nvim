@@ -164,7 +164,8 @@ end
 -- ─── autocmds ─────────────────────────────────────────────────────────────
 
 local function setup_autocmds()
-  local grp = nvim_utils.augroup("TablinePlugin")
+  -- Matches the statusline's "CustomStatusline" convention (L7).
+  local grp = nvim_utils.augroup("CustomTabline")
 
   -- Core buffer addition and deletion triggers cache busting
   nvim_utils.autocmd({

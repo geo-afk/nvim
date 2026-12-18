@@ -3,6 +3,10 @@
 
 local M = {}
 
+local _pkg = (...):match("^(.+)%.[^.]+$")
+  or error("[nvim-cmdline] output.lua must be a submodule")
+local cmdline_config = require(_pkg .. ".config")
+
 local _pkg = (...):match("^(.+)%.[^.]+$") or error("[nvim-cmdline] output.lua must be loaded as a submodule")
 
 M.config = {
@@ -361,7 +365,7 @@ function M.show(spec)
     height = height,
     style = "minimal",
     border = border,
-    zindex = 150,
+    zindex = cmdline_config.zindex.output,
     focusable = true,
   })
 

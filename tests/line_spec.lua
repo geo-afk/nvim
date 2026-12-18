@@ -115,7 +115,7 @@ do
   end
 
   local events = {}
-  for _, a in ipairs(vim.api.nvim_get_autocmds({ group = "TablinePlugin" })) do
+  for _, a in ipairs(vim.api.nvim_get_autocmds({ group = "CustomTabline" })) do
     events[a.event] = true
   end
   assert_ok(events.ColorScheme, "the tabline must re-apply highlights on ColorScheme")
@@ -220,6 +220,53 @@ do
 
   vim.fn.system, io.popen = real_system, real_popen
   assert_eq(#blocked, 0, "render must not spawn a process: " .. table.concat(blocked, ", "))
+end
+
+-- ---------------------------------------------------------------------------
+-- ui2 config keys must still be accepted by THIS Neovim
+--
+-- lua/config/ui.lua passed msg.cmd.height and msg.msg.timeout, both removed in
+-- 0.13.  ui2.enable() raises on either, which took config.ui down and with it
+-- custom.cmdline (declared as a dependency), so the cmdline subsystem stopped
+-- loading entirely.  The autocmd-event check above guards the sibling class;
+-- this guards this one.
+-- ---------------------------------------------------------------------------
+
+do
+  local ok_ui2, ui2 = pcall(require, "vim._core.ui2")
+  if ok_ui2 and type(ui2) == "table" and type(ui2.enable) == "function" then
+    -- Re-apply exactly what config/ui.lua applies, and require it not to raise.
+    local src = io.open("lua/config/ui.lua", "r")
+    assert_ok(src ~= nil, "lua/config/ui.lua must be readable")
+    local body = src:read("*a")
+    src:close()
+
+    -- %b() must begin AT the "(", so capture the whole balanced group.
+    local call = body:match("ui2%.enable(%b())")
+    assert_ok(call ~= nil, "the ui2.enable() call must be findable in lua/config/ui.lua")
+
+    local chunk, err = loadstring and loadstring("return " .. call) or load("return " .. call)
+    assert_ok(chunk ~= nil, "the ui2.enable() argument must parse: " .. tostring(err))
+    local parsed_ok, opts = pcall(chunk)
+    assert_ok(parsed_ok and type(opts) == "table", "the ui2.enable() argument must evaluate to a table")
+
+    local enable_ok, enable_err = pcall(ui2.enable, opts)
+    assert_ok(
+      enable_ok,
+      "ui2.enable() rejects a key this config passes -- it was removed upstream: " .. tostring(enable_err)
+    )
+
+    -- and 'messagesopt' must accept what config/ui.lua sets
+    local mopt = body:match('vim%.o%.messagesopt%s*=%s*"([^"]+)"')
+    if mopt then
+      local saved = vim.o.messagesopt
+      local mok, merr = pcall(function()
+        vim.o.messagesopt = mopt
+      end)
+      vim.o.messagesopt = saved
+      assert_ok(mok, ("'messagesopt' value %q is rejected: %s"):format(mopt, tostring(merr)))
+    end
+  end
 end
 
 print("line_spec: ok")

@@ -76,6 +76,26 @@ M.defaults = {
   },
 }
 
+-- ---------------------------------------------------------------------------
+-- Window stacking
+--
+-- Neovim's ui2 places its own message windows with `cfg.zindex = 201 - i`
+-- (vim/_core/ui2.lua:98), i.e. 197..200 for cmd / dialog / msg / pager.  Our
+-- cmdline float used zindex 200 -- an exact tie with ui2's topmost window, so
+-- the stacking order between a message and the prompt was undefined.  The
+-- output float at 150 sat *below* every ui2 window, so command output could be
+-- buried by a message.  With 'cmdheight' = 0 they share the bottom rows, which
+-- is when this shows (F16 in docs/cmdline-eval.md).
+--
+-- Everything here therefore sits above ui2's band, ordered among itself.
+M.zindex = {
+  output = 210, -- command output, above ui2 messages
+  range_preview = 215, -- range peek, above output
+  input = 220, -- the cmdline prompt itself
+  completion = 230, -- completion popup, above the prompt
+  prompt = 250, -- vim.ui.input / vim.ui.select, above everything
+}
+
 -- Fallback border, used when border_cmd / border_search are not set.
 M.border_fallback = { "╭", "─", "╮", "│", "╯", "─", "╰", "│" }
 

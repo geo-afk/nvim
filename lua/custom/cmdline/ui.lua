@@ -26,6 +26,7 @@ local output = require(_pkg .. ".output")
 local project = require(_pkg .. ".project")
 local context = require(_pkg .. ".context")
 local cmdline_config = require(_pkg .. ".config")
+local text = require(_pkg .. ".core.text")
 local log = require(_pkg .. ".log")
 
 -- ---------------------------------------------------------------------------
@@ -50,6 +51,7 @@ local state = {
   target_row = 0,
   current_subtype = nil,
   range_win = nil,
+  range_buf = nil,
   cancel_complete = nil,
   prev_win = nil,
   saved_search_reg = "",
@@ -148,6 +150,16 @@ local get_title
 -- Layout
 -- ---------------------------------------------------------------------------
 
+---True when the open/close slide should run.
+---Respects vim.g.nvim_cmdline_no_animation so motion can be turned off without
+---editing the config, for reduced-motion preferences (F20).
+local function animate()
+  if vim.g.nvim_cmdline_no_animation == true or vim.g.nvim_cmdline_no_animation == 1 then
+    return false
+  end
+  return M.config.animation and M.config.animation.enabled == true
+end
+
 local function get_width()
   local columns = vim.o.columns
   local ratio = M.config.width_ratio
@@ -203,17 +215,9 @@ local function get_target_row(height)
   return math.max(0, vim.o.lines - vim.o.cmdheight - 2 - height)
 end
 
-local function truncate_label(text, max_len)
-  if type(text) ~= "string" then
-    return ""
-  end
-  if #text <= max_len then
-    return text
-  end
-  if max_len <= 1 then
-    return text:sub(1, max_len)
-  end
-  return text:sub(1, max_len - 1) .. "…"
+-- Was a byte-counting truncate that cut multi-byte labels early (F19).
+local function truncate_label(str, max_cells)
+  return text.truncate(str, max_cells)
 end
 
 local function get_prev_buf()
@@ -541,6 +545,15 @@ local function close_range_preview()
   state.range_win = nil
 end
 
+---Drop the reused preview buffer. Only on cmdline close, not per keystroke.
+local function discard_range_buf()
+  close_range_preview()
+  if state.range_buf and vim.api.nvim_buf_is_valid(state.range_buf) then
+    pcall(vim.api.nvim_buf_delete, state.range_buf, { force = true })
+  end
+  state.range_buf = nil
+end
+
 local function parse_range_simple(range_str)
   if type(range_str) ~= "string" or range_str == "" then
     return nil
@@ -620,9 +633,18 @@ local function show_range_preview(input, parent_win)
   local height = math.min(#lines, max_ln + 1)
   local row = math.max(0, (type(pc.row) == "number" and pc.row or 0) - height - 2)
 
-  local pbuf = require("custom.ui.buffer").create_raw(false, true)
-  vim.api.nvim_set_option_value("buftype", "nofile", { buf = pbuf })
-  vim.api.nvim_set_option_value("bufhidden", "wipe", { buf = pbuf })
+  -- Reuse one buffer/window instead of creating and destroying a float on every
+  -- keystroke (F13).  bufhidden is "hide", not "wipe", so the buffer outlives a
+  -- close and can be refilled.
+  local pbuf = state.range_buf
+  if not (pbuf and vim.api.nvim_buf_is_valid(pbuf)) then
+    pbuf = require("custom.ui.buffer").create_raw(false, true)
+    vim.api.nvim_set_option_value("buftype", "nofile", { buf = pbuf })
+    vim.api.nvim_set_option_value("bufhidden", "hide", { buf = pbuf })
+    vim.api.nvim_set_option_value("swapfile", false, { buf = pbuf })
+    state.range_buf = pbuf
+  end
+  vim.api.nvim_set_option_value("modifiable", true, { buf = pbuf })
   vim.api.nvim_buf_set_lines(pbuf, 0, -1, false, lines)
   vim.api.nvim_set_option_value("modifiable", false, { buf = pbuf })
 
@@ -636,7 +658,7 @@ local function show_range_preview(input, parent_win)
     border = M.config.border_cmd or M.config.border,
     title = (" Lines %d – %d "):format(lo, hi),
     title_pos = "left",
-    zindex = 190,
+    zindex = cmdline_config.zindex.range_preview,
     focusable = false,
   })
   vim.api.nvim_set_option_value(
@@ -744,7 +766,9 @@ end
 -- ---------------------------------------------------------------------------
 
 ---@param skip_nohl boolean?
-function M.close(skip_nohl)
+---@param skip_nohl boolean?  do not clear search highlighting
+---@param immediate boolean?  close synchronously, skipping the slide-out
+function M.close(skip_nohl, immediate)
   blink_set_enabled(true)
   if state.cancel_complete then
     state.cancel_complete()
@@ -752,7 +776,7 @@ function M.close(skip_nohl)
   end
   completion.close()
   completion.reset_cache()
-  close_range_preview()
+  discard_range_buf()
   if M.config.live_preview and M.config.live_preview.enable then
     preview.clear(state.prev_win)
   end
@@ -762,6 +786,7 @@ function M.close(skip_nohl)
   end
 
   local win = state.win
+  local buf = state.buf
   local mode = state.mode
   local prev_win = state.prev_win
   state.win = nil
@@ -788,27 +813,39 @@ function M.close(skip_nohl)
     end
   end
 
-  if M.config.animation.enabled then
+  -- Only leave insert mode if we are still IN the prompt.  This used to fire
+  -- unconditionally from the slide-out callback ~52 ms after close(), by which
+  -- time execute() had already switched to prev_win and run the command -- so a
+  -- command that enters insert mode (:startinsert, :normal! A, a snippet) had
+  -- it cancelled out from under it.  (F7 in docs/cmdline-eval.md.)
+  local function leave_insert()
+    if buf and vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_get_current_buf() ~= buf then
+      return
+    end
+    if vim.api.nvim_get_mode().mode:sub(1, 1) == "i" then
+      vim.cmd("stopinsert")
+    end
+  end
+
+  -- execute() closes with immediate = true: the command must not start while
+  -- the prompt is still open and focused, which is what the animated path did.
+  if animate() and not immediate then
     animation.slide_out(win, {
       steps = M.config.animation.steps,
       duration_ms = math.floor(M.config.animation.duration_ms * 0.7),
     }, function()
-      vim.schedule(function()
-        if vim.api.nvim_get_mode().mode:sub(1, 1) == "i" then
-          vim.cmd("stopinsert")
-        end
-        vim.schedule(finalize)
-      end)
       if vim.api.nvim_win_is_valid(win) then
         pcall(vim.api.nvim_win_close, win, true)
       end
+      vim.schedule(function()
+        leave_insert()
+        vim.schedule(finalize)
+      end)
     end)
   else
-    if vim.api.nvim_get_mode().mode:sub(1, 1) == "i" then
-      vim.cmd("stopinsert")
-    end
-    vim.schedule(finalize)
+    leave_insert()
     pcall(vim.api.nvim_win_close, win, true)
+    vim.schedule(finalize)
   end
 end
 
@@ -819,7 +856,9 @@ end
 local function execute(buf, mode)
   local input = read_input(buf)
   local prev_win = state.prev_win
-  M.close(true)
+  -- Synchronous close: the prompt must be gone and unfocused before the command
+  -- runs, otherwise it executes against a window that is still sliding out.
+  M.close(true, true)
   if input == "" then
     return
   end
@@ -1341,7 +1380,7 @@ function M.open(mode, opts)
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, { default })
 
   -- ── Window ────────────────────────────────────────────────────────────────
-  local start_row = M.config.animation.enabled and (target_row + M.config.animation.steps + 1) or target_row
+  local start_row = animate() and (target_row + M.config.animation.steps + 1) or target_row
 
   local title_text = get_title_chunks(mode, info, subtype)
 
@@ -1357,7 +1396,7 @@ function M.open(mode, opts)
     title_pos = "left",
     footer = get_footer_chunks(mode, subtype),
     footer_pos = "right",
-    zindex = 200,
+    zindex = cmdline_config.zindex.input,
   })
 
   vim.api.nvim_set_option_value(
@@ -1404,7 +1443,7 @@ function M.open(mode, opts)
   setup_autocmds(buf, win, mode, info)
 
   -- ── Animation ─────────────────────────────────────────────────────────────
-  if M.config.animation.enabled then
+  if animate() then
     animation.slide_in(win, target_row, {
       steps = M.config.animation.steps,
       duration_ms = M.config.animation.duration_ms,

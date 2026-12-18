@@ -8,6 +8,8 @@ local NS = vim.api.nvim_create_namespace("nvim_cmdline_completion")
 local _pkg = (...):match("^(.+)%.[^.]+$")
   or error("[nvim-cmdline] completion.lua must be loaded as a submodule")
 local context = require(_pkg .. ".context")
+local cmdline_config = require(_pkg .. ".config")
+local text = require(_pkg .. ".core.text")
 
 local HAS_RIGHT_ALIGN = vim.fn.has("nvim-0.9") == 1
 
@@ -43,9 +45,43 @@ local KINDS = {
   unknown = { icon = "󰂚 ", label = "", desc = "", hl = "NvimCmdlineKindBadge" },
 }
 
--- Pre-compute display widths for icons once at load time so the hot path
--- never calls strdisplaywidth() on every keystroke.
-for _, k in pairs(KINDS) do
+-- ASCII fallbacks.  use_nerd_font() previously gated only the prompt badge, so
+-- on a terminal without a Nerd Font every completion row still rendered a
+-- private-use glyph as a replacement box (F21).
+local KIND_ASCII = {
+  command = "> ", file = "f ", dir = "d ", option = "o ", help = "? ", lua = "L ",
+  shell = "$ ", buffer = "b ", color = "c ", event = "e ", highlight = "h ",
+  mapping = "m ", substitute = "s ", global = "g ", register = "r ",
+  expression = "= ", unknown = "  ",
+}
+
+---Nerd Font available?  Mirrors ui.lua: explicit config wins, else vim.g.
+local function use_nerd_font()
+  local cfg = cmdline_config.defaults
+  local explicit = rawget(M, "_nerd_font")
+  if explicit ~= nil then
+    return explicit == true
+  end
+  if cfg and cfg.nerd_font ~= nil then
+    return cfg.nerd_font == true
+  end
+  return vim.g.have_nerd_font == true or vim.g.have_nerd_font == 1
+end
+
+---Icon for a kind, honouring the Nerd Font setting.
+---@param k CompKind
+---@return string
+local function kind_icon(k)
+  if use_nerd_font() then
+    return k.icon
+  end
+  return KIND_ASCII[k.key] or "  "
+end
+
+-- Record each kind's own key so kind_icon() can find its ASCII twin, and
+-- pre-compute display widths once so the hot path never calls strwidth().
+for name, k in pairs(KINDS) do
+  k.key = name
   k.icon_w = vim.api.nvim_strwidth(k.icon)
 end
 
@@ -292,29 +328,8 @@ end
 --    the literal line text so nothing is displaced)
 -- ---------------------------------------------------------------------------
 
---- Truncate `s` to at most `max_cells` display cells, appending "…" if cut.
-local function trunc(s, max_cells)
-  if vim.api.nvim_strwidth(s) <= max_cells then
-    return s
-  end
-  if max_cells <= 1 then
-    return "…"
-  end
-  local t = s
-  while vim.api.nvim_strwidth(t) > max_cells - 1 do
-    t = t:sub(1, -2)
-  end
-  return t .. "…"
-end
-
---- Pad `s` with spaces on the right until its display width equals `w`.
-local function pad_to(s, w)
-  local sw = vim.api.nvim_strwidth(s)
-  if sw >= w then
-    return s
-  end
-  return s .. string.rep(" ", w - sw)
-end
+-- Shared with ui.lua via core/text.lua (F19).
+local trunc, pad_to = text.truncate, text.pad
 
 local function build_lines()
   local lines = {}
@@ -343,7 +358,7 @@ local function build_lines()
       right_part = " │ " .. desc_trunc .. string.rep(" ", DESC_PAD_R)
     end
 
-    lines[#lines + 1] = marker_pad .. k.icon .. item_part .. right_part
+    lines[#lines + 1] = marker_pad .. kind_icon(k) .. item_part .. right_part
   end
 
   if state.total > state.window_size then
@@ -398,7 +413,7 @@ local function apply_hl(buf, row, item, query, kind)
   -- 2. Icon highlight
   --    icon_byte_start = MARK_W (ASCII pad), icon ends at + #kind.icon bytes.
   local icon_bs = state.icon_byte_start
-  local icon_be = icon_bs + #kind.icon
+  local icon_be = icon_bs + #kind_icon(kind)
   if icon_be <= llen then
     R.set_extmark(buf, NS, row, icon_bs, {
       end_col = icon_be,
@@ -440,7 +455,7 @@ local function apply_hl(buf, row, item, query, kind)
   --    re-derived here per-row since icon byte length can vary across kinds).
   --    MARK_W is ASCII so byte == display col.
   if query and query ~= "" then
-    local tbs = MARK_W + #kind.icon -- byte start of item text for THIS kind
+    local tbs = MARK_W + #kind_icon(kind) -- byte start of item text for THIS kind
     local ql = query:lower()
     local qi = 1
     for ci = 1, #item do
@@ -530,7 +545,7 @@ local function render_marker()
     -- only the item text, not the icon or marker gutter.
     local item = state.items[state.window_start + row + 1] or ""
     local kind = get_kind(item:sub(1, MAX_ITEM_LEN))
-    local sel_start = MARK_W + #kind.icon -- byte col right after the icon
+    local sel_start = MARK_W + #kind_icon(kind) -- byte col right after the icon
     local sel_end = (state.desc_budget > 0 and state.sep_byte_start > 0) and state.sep_byte_start or #line
     if sel_start < sel_end then
       R.set_extmark(state.buf, NS_MARKER, row, sel_start, {
@@ -819,7 +834,7 @@ function M.open(parent_win, items, query, prefix, cmdline_row, mode)
   -- icon_byte_start is always MARK_W (marker pad is ASCII spaces)
   local icon_bs = MARK_W
   -- text_byte_start: after marker pad + icon bytes
-  local text_bs = MARK_W + #sample_kind.icon
+  local text_bs = MARK_W + #kind_icon(sample_kind)
   -- sep_byte_start: text_bs + item_budget bytes
   -- (item text is padded to item_budget display cells; padding is ASCII spaces,
   --  and the item content itself may be multibyte but we measure the padded string)
@@ -872,7 +887,7 @@ function M.open(parent_win, items, query, prefix, cmdline_row, mode)
     height = #lines,
     style = "minimal",
     border = "rounded",
-    zindex = 210,
+    zindex = cmdline_config.zindex.completion,
     focusable = false,
   })
 
