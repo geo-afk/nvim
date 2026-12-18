@@ -326,4 +326,120 @@ do
   ui.config.animation.enabled = saved
 end
 
+-- ---------------------------------------------------------------------------
+-- Phase 2 — the pure core, exercised without opening a window
+-- ---------------------------------------------------------------------------
+
+do
+  local parse = require("custom.cmdline.core.parse")
+
+  local sub = parse.parse_substitute("10,20s#x#y#gc")
+  assert_ok(sub ~= nil, "parse_substitute accepts a non-/ delimiter")
+  assert_eq(sub.range, "10,20", "range")
+  assert_eq(sub.pattern, "x", "pattern")
+  assert_eq(sub.replacement, "y", "replacement")
+  assert_eq(sub.flags, "gc", "flags")
+  assert_eq(sub.delimiter, "#", "delimiter")
+
+  local partial = parse.parse_substitute("s/only")
+  assert_ok(partial ~= nil, "a half-typed :s must still parse (the preview runs as you type)")
+  assert_eq(partial.pattern, "only", "partial pattern")
+  assert_eq(partial.replacement, "", "partial replacement is empty, not nil")
+
+  assert_eq(parse.parse_substitute("set number"), nil, ":set is not a substitute")
+  assert_eq(parse.parse_substitute(nil), nil, "non-string input is rejected")
+
+  local g = parse.parse_global("%g/TODO/d")
+  assert_eq(g.pattern, "TODO", ":g pattern")
+  assert_eq(g.invert, false, ":g is not inverted")
+  assert_eq(parse.parse_global("v/keep/d").invert, true, ":v is inverted")
+
+  assert_eq(parse.parse_delete_yank("1,5d").verb, "d", ":d verb")
+  assert_eq(parse.parse_delete_yank("%y").verb, "y", ":y verb")
+  assert_eq(parse.parse_delete_yank("10,20delete").range, "10,20", "spelled-out :delete")
+  assert_eq(parse.parse_delete_yank("1,5s/a/b/"), nil, ":s is not a delete/yank")
+end
+
+do
+  local modes = require("custom.cmdline.modes")
+  local cases = {
+    { "= 1 + 1", "Expression" },
+    { "lua = vim.o.lines", "Lua eval" },
+    { "lua print(1)", "Lua" },
+    { "term bash", "Terminal" },
+    { "h buffers", "Help" },
+    { "set number", "Options" },
+    { "%s/a/b/", "Substitute" },
+    { "g/x/d", "Filter" },
+    { "w file.txt", "File" },
+    { "!ls", "Shell" },
+    { "write", "Command" },
+  }
+  for _, c in ipairs(cases) do
+    local got = vim.trim(modes.detect_cmd(c[1]).title)
+    assert_ok(got:find(c[2], 1, true) ~= nil, ("detect_cmd(%q) -> %q, expected to contain %q"):format(c[1], got, c[2]))
+  end
+  -- F24: a leading ex range must not hide the subtype.  These all reported
+  -- "Command" before, including "'<,'>s/" -- the text the visual-mode ":"
+  -- handler inserts -- while core/parse.lua parsed them correctly.
+  local ranged = {
+    { "%s/a/b/", "Substitute" },
+    { "1,5s/a/b/", "Substitute" },
+    { "'<,'>s/a/b/", "Substitute" },
+    { ".,$s/a/b/", "Substitute" },
+    { "%g/TODO/d", "Filter" },
+    { "%v/x/d", "Filter" },
+    { "%!sort", "Shell" },
+    { "1,5!sort", "Shell" },
+    { "0r file", "File" },
+    { "1,5w out", "File" },
+  }
+  for _, c in ipairs(ranged) do
+    local got = vim.trim(modes.detect_cmd(c[1]).title)
+    assert_ok(got:find(c[2], 1, true) ~= nil, ("detect_cmd(%q) -> %q, expected %q"):format(c[1], got, c[2]))
+  end
+
+  -- detect_cmd and the preview parsers must agree about what a command is.
+  local parse = require("custom.cmdline.core.parse")
+  for _, input in ipairs({ "s/a/b/", "%s/a/b/", "1,5s/a/b/", "'<,'>s/a/b/" }) do
+    assert_ok(parse.parse_substitute(input) ~= nil, ("parse sees %q as a substitute"):format(input))
+    assert_ok(
+      vim.trim(modes.detect_cmd(input).title):find("Substitute", 1, true) ~= nil,
+      ("detect_cmd must agree with parse about %q"):format(input)
+    )
+  end
+
+  -- The range prefix must not widen the command-letter match.  An earlier
+  -- attempt used "[rw]%a*%s+" and "[gv]%a*/", which swallowed :redraw,
+  -- :registers, :wincmd, :wq and :grep/.
+  for _, input in ipairs({ "redraw ", "registers ", "wincmd l", "wq ", "grep/x" }) do
+    assert_ok(
+      vim.trim(modes.detect_cmd(input).title):find("Command", 1, true) ~= nil,
+      ("%q must stay a plain Command, not be captured by the range patterns"):format(input)
+    )
+  end
+
+  -- commands that take no range must not gain one
+  assert_ok(vim.trim(modes.detect_cmd("set number").title):find("Options", 1, true) ~= nil, ":set unaffected")
+  assert_ok(vim.trim(modes.detect_cmd("h buffers").title):find("Help", 1, true) ~= nil, ":help unaffected")
+  assert_ok(vim.trim(modes.detect_cmd("write").title):find("Command", 1, true) ~= nil, "bare :write is a Command")
+
+  -- the cache must not change the answer
+  assert_eq(modes.detect_cmd("set number").title, modes.detect_cmd("set number").title, "cached result is stable")
+  assert_eq(modes.detect_cmd(nil).lang, "vim", "nil input falls back to the default subtype")
+end
+
+do
+  local search = require("custom.cmdline.search")
+  local label, hl = search.counter_label({ current = 3, total = 20, incomplete = false })
+  assert_ok(label:find("3/20", 1, true) ~= nil, "counter shows current/total")
+  assert_eq(hl, "NvimCmdlineCounter", "match highlight")
+  assert_ok(search.counter_label({ current = 1, total = 5, incomplete = true }):find("+", 1, true) ~= nil,
+    "incomplete counts are marked with +")
+  local none, none_hl = search.counter_label({ current = 0, total = 0, incomplete = false })
+  assert_ok(none:find("no match", 1, true) ~= nil, "zero matches reads 'no match'")
+  assert_eq(none_hl, "NvimCmdlineCounterNone", "no-match highlight")
+  assert_ok(search.counter_label(nil):find("?", 1, true) ~= nil, "nil count degrades to '?'")
+end
+
 print("cmdline_spec: ok")

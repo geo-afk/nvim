@@ -52,6 +52,10 @@ end
 ---@param item   string
 ---@param prefix string
 ---@return CompKind
+-- Same leading-range problem as modes.lua had (F24): a prefix of ":%s/" must
+-- still be recognised as a substitution.
+local KIND_RANGE = "^[%%%.%$%d,'<>%+%-]*%s*"
+
 local function guess_kind(item, prefix)
   if not item or item == "" then
     return KINDS.unknown
@@ -64,10 +68,10 @@ local function guess_kind(item, prefix)
     return KINDS.file
   end
 
-  if prefix:match("^%s*s%a*/") or prefix:match("^%s*substitute") then
+  if prefix:match(KIND_RANGE .. "s%a*/") or prefix:match(KIND_RANGE .. "substitute") then
     return KINDS.substitute
   end
-  if prefix:match("^%s*[gv]/") then
+  if prefix:match(KIND_RANGE .. "[gv]/") then
     return KINDS.global
   end
   if prefix:match("^%s*reg") then
@@ -97,7 +101,7 @@ local function guess_kind(item, prefix)
   if prefix:match("^%s*lua%s") or prefix:match("^%s*=%s*lua") or prefix:match("^%s*lua%s*=") then
     return KINDS.lua
   end
-  if prefix:match("^%s*!") then
+  if prefix:match(KIND_RANGE .. "!") then
     return KINDS.shell
   end
 

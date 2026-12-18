@@ -19,6 +19,16 @@ local M = {}
 -- Subtype definitions — first match wins (ordered by specificity)
 -- ---------------------------------------------------------------------------
 
+-- Leading ex range, e.g. "%", "1,5", "'<,'>", ".,$".  Several of the patterns
+-- below used to start at the command letter, so ANY range-prefixed command fell
+-- through to the default "Command" subtype: ":%s/a/b/", ":1,5s/a/b/" and
+-- ":'<,'>s/a/b/" all showed the wrong badge, icon, title and syntax, while
+-- core/parse.lua (which drives the live preview) parsed them correctly.
+-- ":'<,'>s/" is what the visual-mode ":" handler inserts, so the most common
+-- substitute flow in this config was the one that misreported itself.
+-- (F24 in docs/cmdline-eval.md.)
+local RANGE = "^[%%%.%$%d,'<>%+%-]*%s*"
+
 ---@type CmdlineSubtype[]
 local SUBTYPES = {
   -- := (Lua expression shorthand, Neovim 0.7+)
@@ -70,7 +80,7 @@ local SUBTYPES = {
   },
   -- :s/  :substitute/
   {
-    pattern = "^%s*s%a*/",
+    pattern = RANGE .. "s%a*/",
     icon = "󰑕 ",
     title = "  Substitute  ",
     lang = "vim",
@@ -78,7 +88,7 @@ local SUBTYPES = {
   },
   -- :g/  :v/  (global / filter)
   {
-    pattern = "^%s*[gv]/",
+    pattern = RANGE .. "[gv]/",
     icon = "󰈿 ",
     title = "  Filter  ",
     lang = "vim",
@@ -86,7 +96,7 @@ local SUBTYPES = {
   },
   -- :r  :w  (file read/write)
   {
-    pattern = "^%s*[rw]%s+",
+    pattern = RANGE .. "[rw]%s+",
     icon = "󰈙 ",
     title = "  File  ",
     lang = "vim",
@@ -94,7 +104,7 @@ local SUBTYPES = {
   },
   -- :! shell command
   {
-    pattern = "^%s*!",
+    pattern = RANGE .. "!",
     icon = "󱁯 ",
     title = "  Shell  ",
     lang = "sh",

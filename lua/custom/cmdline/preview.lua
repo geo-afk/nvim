@@ -3,6 +3,9 @@
 
 local M = {}
 
+local _pkg = (...):match("^(.+)%.[^.]+$") or error("[nvim-cmdline] preview.lua must be a submodule")
+local parse = require(_pkg .. ".core.parse")
+
 local NS_MATCH = vim.api.nvim_create_namespace("nvim_cmdline_preview_match")
 local NS_REPLACE = vim.api.nvim_create_namespace("nvim_cmdline_preview_replace")
 
@@ -51,113 +54,6 @@ local function resolve_range(range_str, buf)
     return nil, nil
   end
   return math.min(lo, hi), math.max(lo, hi)
-end
-
--- ---------------------------------------------------------------------------
--- Substitute command parser
--- ---------------------------------------------------------------------------
-
----@class SubstParsed
----@field range string
----@field pattern string
----@field replacement string
----@field flags string
----@field delimiter string
-
----@param input string
----@return SubstParsed|nil
-local function parse_substitute(input)
-  if type(input) ~= "string" then
-    return nil
-  end
-
-  local range, rest = input:match("^([%%%.%$%d,'<>%+%-]*)%s*s%a*(.*)$")
-  if not rest or rest == "" then
-    return nil
-  end
-
-  local delim = rest:sub(1, 1)
-  if delim == "" or delim:match("[%w%s]") then
-    return nil
-  end
-
-  local parts = {}
-  local current = ""
-  local i = 2
-  while i <= #rest do
-    local ch = rest:sub(i, i)
-    if ch == "\\" and i < #rest then
-      current = current .. ch .. rest:sub(i + 1, i + 1)
-      i = i + 2
-    elseif ch == delim then
-      parts[#parts + 1] = current
-      current = ""
-      i = i + 1
-    else
-      current = current .. ch
-      i = i + 1
-    end
-  end
-  if current ~= "" or #parts == 0 then
-    parts[#parts + 1] = current
-  end
-
-  return {
-    range = range or "",
-    pattern = parts[1] or "",
-    replacement = parts[2] or "",
-    flags = parts[3] or "",
-    delimiter = delim,
-  }
-end
-
--- ---------------------------------------------------------------------------
--- Global/vglobal parser
--- ---------------------------------------------------------------------------
-
----@class GlobalParsed
----@field range string
----@field pattern string
----@field invert boolean
----@field cmd string
-
-local function parse_global(input)
-  if type(input) ~= "string" then
-    return nil
-  end
-  local range, gv, rest = input:match("^([%%%.%$%d,'<>%+%-]*)%s*([gv])%a*(.*)$")
-  if not gv then
-    return nil
-  end
-  if not rest or rest == "" then
-    return nil
-  end
-  local delim = rest:sub(1, 1)
-  if delim == "" or delim:match("[%w%s]") then
-    return nil
-  end
-  local pattern = rest:match("^.(.-)%" .. delim .. "(.*)$") or rest:sub(2)
-  return {
-    range = range or "",
-    pattern = pattern,
-    invert = gv == "v",
-    cmd = "",
-  }
-end
-
--- ---------------------------------------------------------------------------
--- Delete/yank parser
--- ---------------------------------------------------------------------------
-
-local function parse_delete_yank(input)
-  if type(input) ~= "string" then
-    return nil
-  end
-  local range, verb = input:match("^([%%%.%$%d,'<>%+%-]+)%s*([dy])%a*%s*$")
-  if not range or not verb then
-    return nil
-  end
-  return { range = range, verb = verb }
 end
 
 -- ---------------------------------------------------------------------------
@@ -343,7 +239,7 @@ function M.update(input, win)
   vim.api.nvim_buf_clear_namespace(buf, NS_MATCH, 0, -1)
   vim.api.nvim_buf_clear_namespace(buf, NS_REPLACE, 0, -1)
 
-  local subst = parse_substitute(input)
+  local subst = parse.parse_substitute(input)
   if subst then
     local first, last
     pcall(vim.api.nvim_win_call, win, function()
@@ -355,7 +251,7 @@ function M.update(input, win)
     return
   end
 
-  local glob = parse_global(input)
+  local glob = parse.parse_global(input)
   if glob then
     local first, last
     pcall(vim.api.nvim_win_call, win, function()
@@ -367,7 +263,7 @@ function M.update(input, win)
     return
   end
 
-  local dy = parse_delete_yank(input)
+  local dy = parse.parse_delete_yank(input)
   if dy then
     local first, last
     pcall(vim.api.nvim_win_call, win, function()
