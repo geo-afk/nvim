@@ -538,4 +538,82 @@ do
   assert_ok(not pcall(cfg.resolve, { engine = "nope" }), "an unknown engine is rejected")
 end
 
+-- ---------------------------------------------------------------------------
+-- Phase 6 — keystroke latency budget
+--
+-- The audit's headline defect was a 691 ms stall on ":!" that nothing caught,
+-- because nothing measured.  These assert the budget rather than describe it.
+-- Thresholds are generous so the gate flags regressions, not slow CI.
+-- ---------------------------------------------------------------------------
+
+do
+  local completion = require("custom.cmdline.completion")
+  local BUDGET_MS = 100 -- keystroke -> candidates
+
+  local function ms(fn)
+    local t0 = vim.uv.hrtime()
+    local r = fn()
+    return (vim.uv.hrtime() - t0) / 1e6, r
+  end
+
+  -- The implicit path is what runs per keystroke.  ":!" and ":terminal " walk
+  -- $PATH, so they must be gated to ~0 rather than merely "fast enough".
+  for _, input in ipairs({ "!", "!g", "terminal ", "term g" }) do
+    completion.reset_cache()
+    local took, items = ms(function()
+      return completion.get_completions(input)
+    end)
+    assert_eq(#items, 0, ("%q must be gated off the keystroke path"):format(input))
+    assert_ok(took < BUDGET_MS, ("%q took %.1f ms on the keystroke path"):format(input, took))
+  end
+
+  -- Ordinary completions must stay inside the budget too.
+  for _, input in ipairs({ "e ", "e in", "set nu", "h buf", "lua vim.ap", "colorscheme " }) do
+    completion.reset_cache()
+    local took = ms(function()
+      return completion.get_completions(input)
+    end)
+    assert_ok(took < BUDGET_MS, ("%q took %.1f ms, over the %d ms budget"):format(input, took, BUDGET_MS))
+  end
+
+  -- The memo must make a repeat free, so <Tab> after typing never re-pays.
+  completion.reset_cache()
+  local cold = ms(function()
+    return completion.get_completions("h buf", { explicit = true })
+  end)
+  local warm = ms(function()
+    return completion.get_completions("h buf", { explicit = true })
+  end)
+  assert_ok(warm <= cold, ("a memoised repeat must not be slower (cold %.2f ms, warm %.2f ms)"):format(cold, warm))
+  assert_ok(warm < BUDGET_MS, ("memoised repeat took %.2f ms"):format(warm))
+
+  -- Ranking a large candidate set is part of the keystroke path.
+  local pool = {}
+  for i = 1, 7000 do
+    pool[i] = ("candidate_%04d_name"):format(i)
+  end
+  local ranked_ms = ms(function()
+    return context.rank(pool, "c4n")
+  end)
+  assert_ok(ranked_ms < BUDGET_MS, ("ranking 7000 candidates took %.1f ms"):format(ranked_ms))
+
+  -- Opening the prompt must not redefine every highlight group (F12).
+  do
+    local ui = require("custom.cmdline.ui")
+    local saved = ui.config.animation.enabled
+    ui.config.animation.enabled = false
+    local calls = 0
+    local real = vim.api.nvim_set_hl
+    vim.api.nvim_set_hl = function(...)
+      calls = calls + 1
+      return real(...)
+    end
+    ui.open("cmd")
+    ui.close(true)
+    vim.api.nvim_set_hl = real
+    ui.config.animation.enabled = saved
+    assert_ok(calls == 0, ("opening the cmdline issued %d nvim_set_hl calls; expected 0"):format(calls))
+  end
+end
+
 print("cmdline_spec: ok")
