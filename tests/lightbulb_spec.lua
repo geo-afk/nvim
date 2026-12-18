@@ -18,6 +18,33 @@ local lightbulb = require("custom.lightbulb")
 local original_get_clients = vim.lsp.get_clients
 local original_set_extmark = vim.api.nvim_buf_set_extmark
 
+-- This spec replaces vim.lsp.get_clients() globally, so Neovim's own code is
+-- handed the fake clients below too.  Two consequences on Neovim 0.13:
+--
+--  1. The first require("vim.lsp.diagnostic") runs that module's init, which
+--     calls Capability.enable('diagnostics', true) -> _capability.lua:174 ->
+--     vim.tbl_keys(client.attached_buffers).  Reached lazily from
+--     code_action/lsp.lua:89, i.e. AFTER the stub was installed, so it saw a
+--     fake and threw "expected table, got nil".
+--     Loading it now, against the real (empty) client list, avoids that.
+--
+--  2. The VimLeavePre exit handler (lsp.lua:1180) walks get_clients() and calls
+--     client:is_stopped() and client.rpc.  The spec restores get_clients at the
+--     end, but a mid-spec failure never reached that line, so every failing run
+--     also produced a confusing exit-handler error on top of the real one.
+--     Restoring from an autocmd makes it unconditional.
+--
+-- Neither is a defect in custom.lightbulb or custom.code_action: with real
+-- clients both fields exist.
+pcall(require, "vim.lsp.diagnostic")
+
+vim.api.nvim_create_autocmd("VimLeavePre", {
+  callback = function()
+    vim.lsp.get_clients = original_get_clients
+    vim.api.nvim_buf_set_extmark = original_set_extmark
+  end,
+})
+
 local bufnr = vim.api.nvim_create_buf(true, false)
 vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "line 1", "line 2", "line 3", "line 4", "line 5", "line 6", "line 7" })
 vim.api.nvim_win_set_buf(0, bufnr)
@@ -43,6 +70,7 @@ local function client(id, name, actions)
     id = id,
     name = name,
     offset_encoding = "utf-16",
+
     supports_method = function(_, m)
       return actions ~= nil and m == "textDocument/codeAction"
     end,
