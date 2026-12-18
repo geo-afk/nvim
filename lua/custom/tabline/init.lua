@@ -35,7 +35,16 @@ function M.render()
   if not _render then
     return ""
   end
-  return _render.render()
+  -- Guarded, like the statusline's eval bridge.  This is wired as
+  --   vim.o.tabline = "%!v:lua.require'custom.tabline'.render()"
+  -- so an error in any component surfaces as E5108 on EVERY redraw, not once:
+  -- the editor fills with errors until 'showtabline' is reset.  Degrade to a
+  -- visible marker instead, the way statusline.eval() already does.
+  local ok, result = pcall(_render.render)
+  if ok and type(result) == "string" then
+    return result
+  end
+  return "%#TabLineFill# [tabline error: " .. tostring(result):gsub("[\r\n]+", " "):sub(1, 60) .. "] "
 end
 
 -- ─── buffer navigation ────────────────────────────────────────────────────
@@ -174,12 +183,23 @@ local function setup_autocmds()
     end,
   })
 
-  -- Redraw visual states safely on user triggers
-  nvim_utils.autocmd({
-    "BufEnter",
-    "BufModifiedSet",
-  }, {
+  -- Redraw visual states safely on user triggers.
+  nvim_utils.autocmd("BufEnter", {
     group = grp,
+    callback = function()
+      debounced_redraw()
+    end,
+  })
+
+  -- The modified indicator.  This used to listen for "BufModifiedSet", which
+  -- does not exist in Neovim 0.13 -- nvim_create_autocmd() rejects it and
+  -- throws, so setup_autocmds() aborted here and took the ColorScheme hook and
+  -- every :Tabline* command down with it.  'modified' is a buffer option, so
+  -- OptionSet reports each flip, including programmatic resets that the old
+  -- event missed.
+  nvim_utils.autocmd("OptionSet", {
+    group = grp,
+    pattern = "modified",
     callback = function()
       debounced_redraw()
     end,
@@ -264,8 +284,10 @@ function M.setup(user_config)
     end, { desc = "Tabline: close buffer" })
   end
 
-  setup_autocmds()
+  -- Commands first: they are independent of the autocmds, and registering them
+  -- last meant a single rejected event name removed all five of them.
   setup_commands()
+  setup_autocmds()
 end
 
 --- Allow overriding individual highlight groups after setup.

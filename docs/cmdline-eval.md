@@ -3,6 +3,12 @@
 Scope: Core (PSP) + Interface (AUD, adapted for a TUI) + Seam · Commit: `4753213` (main, dirty)
 Subject: 13 modules, 4,778 LOC · Neovim v0.12.6 · Unverified items: 3 (noted inline)
 
+> **Version correction (2026-12-17):** this machine runs **Neovim v0.13.0**, not 0.12.6.
+> The 0.12.6 reading was taken before an upgrade during the session, and the same wrong
+> string reached the Phase 0/2/4 commit messages. Every finding here was re-confirmed on
+> 0.13.0 — `vim._core.ui2.cmdline` and the completion costs are unchanged — so only the
+> version string was wrong. See `docs/line-eval.md`.
+
 > Rubric note: this scorecard comes from `principled-plan-and-eval`, which is built for
 > production systems with CI. It weights test-first development at 20% and only awards
 > 4/4 when a criterion is enforced automatically. A personal editor config scores low on
