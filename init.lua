@@ -146,7 +146,7 @@ loader.register({
       -- 'inccommand' and an interactive :!cmd -- none of which the float engine
       -- can support, because it remaps ":" and Neovim never enters cmdline mode.
       -- To go back to the floating prompt, change this to "float".
-      cmdline.setup({ engine = "native" })
+      cmdline.setup({ engine = "float" })
     end,
   },
   {
