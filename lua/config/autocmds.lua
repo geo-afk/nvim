@@ -92,7 +92,7 @@ autocmd("FileType", {
 autocmd("TextYankPost", {
   group = G,
   callback = function()
-    vim.hl.on_yank({ higroup = "IncSearch", timeout = 150 })
+    vim.hl.hl_op({ higroup = "IncSearch", timeout = 150 })
   end,
 })
 
@@ -168,7 +168,6 @@ autocmd("TabClosedPre", {
     end
   end,
 })
-
 
 -- ── LSP progress via nvim_echo (0.12-enhanced) ───────────────────────────────
 autocmd("LspProgress", {
@@ -246,7 +245,12 @@ autocmd("FileType", {
   },
   callback = function(ev)
     vim.bo[ev.buf].buflisted = false
-    vim.keymap.set("n", "q", "<cmd>close<CR>", { buffer = ev.buf, silent = true, noremap = true, desc = "Close buffer" })
+    vim.keymap.set(
+      "n",
+      "q",
+      "<cmd>close<CR>",
+      { buffer = ev.buf, silent = true, noremap = true, desc = "Close buffer" }
+    )
   end,
 })
 
