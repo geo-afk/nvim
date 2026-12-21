@@ -440,12 +440,21 @@ function M.get_jdtls_paths()
   }
 end
 
----Resolve Java project root directory for a buffer (falls back to buffer dir or cwd).
+---Resolve Java project root directory for a buffer (prefers java.project.build_root, falls back to ROOT_MARKERS, buffer dir, or cwd).
 ---@param bufnr? integer
 ---@return string
 function M.find_root(bufnr)
   bufnr = bufnr or 0
   local bufname = vim.api.nvim_buf_get_name(bufnr)
+  if bufname ~= "" then
+    local ok_proj, java_project = pcall(require, "ported.java.project")
+    if ok_proj and type(java_project.build_root) == "function" then
+      local ok_root, broot = pcall(java_project.build_root, bufname, java_project.DISK)
+      if ok_root and broot and broot ~= "" then
+        return vim.fs.normalize(broot)
+      end
+    end
+  end
   local root = vim.fs.root(bufnr, M.ROOT_MARKERS)
   if root and root ~= "" then
     return vim.fs.normalize(root)

@@ -23,23 +23,41 @@ local function setup_go_keymaps(buf)
     return
   end
 
+  local wk_specs = {}
   for _, key in ipairs(spec.keys) do
-    if type(key) == "table" and key[1] and key[2] then
-      vim.keymap.set(key.mode or "n", key[1], key[2], {
-        silent = true,
-        noremap = true,
-        buffer = buf,
-        desc = key.desc,
-      })
+    if type(key) == "table" then
+      if key[1] and key[2] then
+        vim.keymap.set(key.mode or "n", key[1], key[2], {
+          silent = true,
+          noremap = true,
+          buffer = buf,
+          desc = key.desc,
+        })
+      end
+      if key.group or key.icon or key.desc then
+        local wk_entry = vim.deepcopy(key)
+        wk_entry[2] = nil
+        wk_entry.buffer = buf
+        wk_specs[#wk_specs + 1] = wk_entry
+      end
+    end
+  end
+
+  if #wk_specs > 0 then
+    local ok_wk, wk = pcall(require, "which-key")
+    if ok_wk then
+      wk.add(wk_specs)
     end
   end
 end
 
+local go_fts = { "go", "gomod", "gowork", "gotmpl" }
+local go_ft_set = { go = true, gomod = true, gowork = true, gotmpl = true }
 local group = vim.api.nvim_create_augroup("GoToolsKeymaps", { clear = true })
 
 vim.api.nvim_create_autocmd("FileType", {
   group = group,
-  pattern = "go",
+  pattern = go_fts,
   callback = function(ev)
     setup_go_keymaps(ev.buf)
   end,
@@ -47,7 +65,7 @@ vim.api.nvim_create_autocmd("FileType", {
 
 -- Handle already-open Go buffers
 for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-  if vim.api.nvim_buf_is_loaded(buf) and vim.bo[buf].filetype == "go" then
+  if vim.api.nvim_buf_is_loaded(buf) and go_ft_set[vim.bo[buf].filetype] then
     setup_go_keymaps(buf)
   end
 end

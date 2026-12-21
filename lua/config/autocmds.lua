@@ -211,12 +211,42 @@ autocmd("ColorScheme", {
 
 vim.api.nvim_exec_autocmds("ColorScheme", { pattern = "*", group = G })
 
+-- ── Quickfix buffer options (text to read, not a code file) ───────────────────
+autocmd("FileType", {
+  group = G,
+  pattern = "qf",
+  callback = function(ev)
+    vim.bo[ev.buf].buflisted = false
+    vim.opt_local.number = false
+    vim.opt_local.relativenumber = false
+    vim.opt_local.signcolumn = "no"
+    vim.opt_local.list = false
+  end,
+})
+
 -- ── Quick-close utility buffers ───────────────────────────────────────────────
 autocmd("FileType", {
   group = QC,
-  pattern = { "qf", "help", "man", "dap-float", "dapui_*" },
+  pattern = {
+    "qf",
+    "help",
+    "man",
+    "dap-float",
+    "dapui_*",
+    "PlenaryTestPopup",
+    "checkhealth",
+    "lspinfo",
+    "neotest-output",
+    "neotest-summary",
+    "neotest-output-panel",
+    "logsummary",
+    "cacert",
+    "gitlabci",
+    "springstructure",
+  },
   callback = function(ev)
-    vim.keymap.set("n", "q", "<cmd>close<CR>", { buffer = ev.buf, silent = true, noremap = true })
+    vim.bo[ev.buf].buflisted = false
+    vim.keymap.set("n", "q", "<cmd>close<CR>", { buffer = ev.buf, silent = true, noremap = true, desc = "Close buffer" })
   end,
 })
 

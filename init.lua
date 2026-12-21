@@ -279,6 +279,144 @@ loader.register({
     end,
   },
 
+  -- ── Ported features ────────────────────────────────────────────────────────
+  {
+    mod = "ported.dotenv",
+    defer = true,
+    config = function(dotenv)
+      dotenv.setup()
+    end,
+  },
+  {
+    mod = "ported.quickfix",
+    defer = true,
+    config = function(qf)
+      qf.setup()
+    end,
+  },
+  {
+    mod = "ported.complexity",
+    defer = true,
+    cmd = { "Complexity", "ComplexityLogic" },
+    config = function(complexity)
+      complexity.setup()
+    end,
+  },
+  {
+    mod = "ported.manual",
+    cmd = { "ManPages", "ManRefresh" },
+    keys = { { "<leader>sM", desc = "Search man pages" } },
+    config = function(manual)
+      manual.setup()
+    end,
+  },
+  {
+    mod = "ported.gitlab_ci",
+    cmd = { "GitlabCI", "GitlabToken" },
+    config = function(gitlab_ci)
+      gitlab_ci.setup()
+    end,
+  },
+  {
+    mod = "ported.forensics",
+    cmd = { "Hotspots", "Coupling" },
+    keys = {
+      { "<leader>gH", desc = "Git hotspots (change × complexity)" },
+      { "<leader>gC", desc = "Git change coupling" },
+    },
+    config = function(forensics)
+      forensics.setup()
+    end,
+  },
+  {
+    mod = "ported.history",
+    defer = true,
+    cmd = { "HistoryFile", "HistoryProject", "HistoryPurge" },
+    keys = {
+      { "<leader>uh", desc = "File history (versions)" },
+      { "<leader>uH", desc = "Project file history" },
+    },
+    config = function(history)
+      history.setup()
+    end,
+  },
+  {
+    mod = "ported.cacert",
+    cmd = { "CaCerts", "CaVerify" },
+    config = function(cacert)
+      cacert.setup()
+    end,
+  },
+  {
+    mod = "ported.image",
+    defer = true,
+    config = function(image)
+      image.setup()
+    end,
+  },
+  {
+    mod = "ported.log",
+    defer = true,
+    cmd = { "LogView", "LogPatterns", "LogFilter", "LogPaint", "LogFollow", "LogClear" },
+    keys = {
+      { "<leader>lv", desc = "Log summary" },
+      { "<leader>lp", desc = "Log patterns" },
+      { "<leader>lf", desc = "Filter log" },
+    },
+    config = function(log)
+      log.setup()
+    end,
+  },
+  {
+    mod = "ported.maven_central",
+    ft = { "xml", "groovy", "kotlin", "toml" },
+    cmd = { "MavenAdd", "GradlePlugin", "MavenUpdate" },
+    keys = {
+      { "<leader>jM", desc = "Java: Add dependency (Maven Central)" },
+      { "<leader>jU", desc = "Java: Choose dependency version" },
+      { "<leader>jp", desc = "Java: Apply Gradle plugin" },
+    },
+    config = function(maven_central)
+      maven_central.setup()
+    end,
+  },
+  {
+    mod = "ported.java.setup",
+    ft = { "java", "kotlin", "groovy", "xml", "yaml", "jproperties" },
+    cmd = {
+      "JavaNewType",
+      "JavaCerts",
+      "JavaToolchain",
+      "SpringNew",
+      "SpringInit",
+      "SpringRun",
+      "SpringDebug",
+      "SpringApps",
+      "SpringLog",
+      "SpringStop",
+    },
+    keys = {
+      { "<leader>jn", desc = "Java: New Spring Boot project" },
+      { "<leader>ji", desc = "Java: Spring Initializr" },
+      { "<leader>jR", desc = "Java: Run Spring Boot" },
+      { "<leader>jd", desc = "Java: Debug Spring Boot (attach)" },
+      { "<leader>ja", desc = "Java: Spring apps running" },
+      { "<leader>jL", desc = "Java: Spring app log (toggle)" },
+      { "<leader>jX", desc = "Java: Stop Spring Boot app" },
+      { "<leader>jC", desc = "Java: Certificates (cacerts)" },
+      { "<leader>Tr", desc = "Run test under cursor (build)" },
+      { "<leader>Tt", desc = "Run this file's tests (build)" },
+      { "<leader>TT", desc = "Run all tests (build)" },
+      { "<leader>Tl", desc = "Run last tests again (build)" },
+      { "<leader>Td", desc = "Debug test under cursor (build)" },
+      { "<leader>To", desc = "Test output" },
+      { "<leader>Tp", desc = "Pick test to run (build)" },
+    },
+    config = function(java_setup)
+      java_setup.setup()
+    end,
+  },
+
   -- Language-specific helpers.
   {
     mod = "utils.go",

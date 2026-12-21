@@ -208,11 +208,18 @@ loader.register({
   {
     mod = "plugins.spring-boot",
     ft = { "java", "yaml", "jproperties" },
-    cmd = { "SpringBoot" },
+    cmd = { "SpringBoot", "SpringSymbols", "SpringStructure" },
     deps = { "config.lsp", "plugins.completion", "plugins.which-key" },
     keys = {
-      { "<leader>js", desc = "Spring Boot symbols" },
+      { "<leader>js", desc = "Spring beans and routes" },
+      { "<leader>jS", desc = "Spring structure" },
+      { "<leader>jl", desc = "Spring live mark" },
     },
+  },
+  {
+    mod = "plugins.neotest",
+    cmd = { "Neotest" },
+    deps = { "plugins.treesitter" },
   },
   {
     mod = "plugins.jdtls",
@@ -327,14 +334,14 @@ loader.register({
     },
     keys = {
       { "<leader>o", group = "Tasks", icon = { icon = "󱗗 ", hl = "MiniIconsAzure" } },
-      { "<leader>or", desc = "Run task" },
-      { "<leader>ot", desc = "Toggle panel" },
-      { "<leader>oo", desc = "Open output" },
-      { "<leader>ol", desc = "Rerun last" },
-      { "<leader>ob", desc = "Task builder" },
-      { "<leader>os", desc = "Save bundle" },
-      { "<leader>oL", desc = "Load bundle" },
-      { "<leader>oQ", desc = "Quickfix last" },
+      { "<leader>or", desc = "Run task", icon = { icon = "󰐊 ", hl = "MiniIconsGreen" } },
+      { "<leader>ot", desc = "Toggle panel", icon = { icon = "󰙅 ", hl = "MiniIconsCyan" } },
+      { "<leader>oo", desc = "Open output", icon = { icon = "󰆍 ", hl = "MiniIconsYellow" } },
+      { "<leader>ol", desc = "Rerun last", icon = { icon = "󰑓 ", hl = "MiniIconsBlue" } },
+      { "<leader>ob", desc = "Task builder", icon = { icon = "󰣪 ", hl = "MiniIconsOrange" } },
+      { "<leader>os", desc = "Save bundle", icon = { icon = "󰆓 ", hl = "MiniIconsGreen" } },
+      { "<leader>oL", desc = "Load bundle", icon = { icon = "󰝰 ", hl = "MiniIconsCyan" } },
+      { "<leader>oQ", desc = "Quickfix last", icon = { icon = "󱨧 ", hl = "MiniIconsRed" } },
     },
   },
   {

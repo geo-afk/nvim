@@ -49,11 +49,16 @@ function M.register(spec)
   state.registry[spec.mod] = spec
   state.load_state[spec.mod] = M.S.REGISTERED
 
-  for _, key_spec in ipairs(spec.keys) do
-    if type(key_spec) == "table" and (key_spec.group or key_spec.icon or key_spec.desc) then
-      local wk_spec = vim.deepcopy(key_spec)
-      wk_spec[2] = nil
-      state.which_key_specs[#state.which_key_specs + 1] = wk_spec
+  -- Filetype-scoped modules register their keymaps/which-key groups locally
+  -- when their filetype loads (matching _wire_triggers' `#spec.ft == 0` rule),
+  -- so e.g. Go Tooling (<leader>i*) does not show up inside Java projects.
+  if #spec.ft == 0 then
+    for _, key_spec in ipairs(spec.keys) do
+      if type(key_spec) == "table" and (key_spec.group or key_spec.icon or key_spec.desc) then
+        local wk_spec = vim.deepcopy(key_spec)
+        wk_spec[2] = nil
+        state.which_key_specs[#state.which_key_specs + 1] = wk_spec
+      end
     end
   end
 

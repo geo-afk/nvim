@@ -438,7 +438,7 @@ cmd("OverseerRunGradle", run_gradle, { desc = "Run an overseer Gradle task" })
 local wk_ok, wk = pcall(require, "which-key")
 if wk_ok then
   wk.add({
-    { "<leader>o", group = "Tasks (Overseer)" },
+    { "<leader>o", group = "Tasks (Overseer)", icon = { icon = "󱗗 ", hl = "MiniIconsAzure" } },
   })
 end
 

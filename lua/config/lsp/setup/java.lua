@@ -20,14 +20,10 @@ local function setup_dap_once(client)
     return
   end
 
+  -- Leave dap.providers.configs.jdtls intact so main-class discovery runs
+  -- lazily on dap.continue() (saves ~1s on jdtls attach). Use <leader>djm
+  -- to populate/refresh main-class configs eagerly.
   pcall(jdtls.setup_dap, { hotcodereplace = "auto" })
-
-  local ok_dap, jdtls_dap = pcall(require, "jdtls.dap")
-  if ok_dap and type(jdtls_dap.setup_dap_main_class_configs) == "function" then
-    vim.schedule(function()
-      pcall(jdtls_dap.setup_dap_main_class_configs)
-    end)
-  end
 end
 
 ---Configure Java LSP buffer keymaps and DAP integration on jdtls attach.

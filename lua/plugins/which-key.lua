@@ -14,6 +14,25 @@ local function supports(method)
   end
 end
 
+local function has_map(lhs, mode)
+  local expanded = vim.api.nvim_replace_termcodes(lhs, true, true, true)
+  return function(ctx)
+    local m = mode or (ctx and ctx.mode) or "n"
+    local buf = (ctx and ctx.buf) or 0
+    for _, km in ipairs(vim.api.nvim_buf_get_keymap(buf, m)) do
+      if km.lhs == expanded then
+        return true
+      end
+    end
+    for _, km in ipairs(vim.api.nvim_get_keymap(m)) do
+      if km.lhs == expanded then
+        return true
+      end
+    end
+    return false
+  end
+end
+
 wk.setup({
   preset = "helix",
   delay = 0,
@@ -27,11 +46,14 @@ wk.setup({
     -- { "<leader>f", group = "Format", icon = { icon = "󰉿 ", hl = "MiniIconsAzure" } },
     { "<leader>g", group = "Git", icon = { icon = "󰊢 ", hl = "MiniIconsOrange" } },
     { "<leader>G", group = "Go Debugger", icon = { icon = "󰃤 ", hl = "MiniIconsRed" } },
-    { "<leader>j", group = "Java", icon = { icon = " ", hl = "MiniIconsOrange" } },
+    { "<leader>j", group = "Java", icon = { icon = " ", hl = "MiniIconsOrange" } },
+    { "<leader>l", group = "Logs", icon = { icon = "󰌱 ", hl = "MiniIconsYellow" } },
     { "<leader>n", group = "Neovim", icon = { icon = " ", hl = "MiniIconsBlue" } },
+    { "<leader>o", group = "Tasks", icon = { icon = "󱗗 ", hl = "MiniIconsAzure" } },
     { "<leader>p", group = "Packages / Plugins", icon = { icon = "󰏖 ", hl = "MiniIconsGreen" } },
     { "<leader>r", group = "Run / Server", icon = { icon = "󱂬 ", hl = "MiniIconsOrange" } },
     { "<leader>s", group = "Search / Find", icon = { icon = "󰍉 ", hl = "MiniIconsYellow" } },
+    { "<leader>T", group = "Java Tests", icon = { icon = "󰙨 ", hl = "MiniIconsGreen" } },
     { "<leader>z", group = "Terminal", icon = { icon = "󰆍 ", hl = "MiniIconsGrey" } },
     { "<leader>u", group = "Utility / Undo", icon = { icon = "󰕌 ", hl = "MiniIconsPurple" } },
     { "<leader>a", group = "Actions / Autoclose", icon = { icon = "󱗼 ", hl = "MiniIconsGreen" } },
@@ -80,6 +102,49 @@ wk.setup({
     { "<leader>wa", icon = { icon = "󰆓 ", hl = "MiniIconsBlue" } },
     { "<leader>ww", icon = { icon = "󰆓 ", hl = "MiniIconsBlue" } },
     -- { "<leader>tt", icon = { icon = "󰚈 ", hl = "MiniIconsGrey" } },
+
+    -- ── Java (<leader>j*) ────────────────────────────────────────────────────
+    { "<leader>ja", icon = { icon = "󱂬 ", hl = "MiniIconsCyan" }, cond = has_map("<leader>ja") },
+    { "<leader>jb", icon = { icon = "󰔶 ", hl = "MiniIconsYellow" }, cond = has_map("<leader>jb") },
+    { "<leader>jB", icon = { icon = "󰑮 ", hl = "MiniIconsOrange" }, cond = has_map("<leader>jB") },
+    { "<leader>jc", mode = { "n", "x" }, icon = { icon = "󰏿 ", hl = "MiniIconsPurple" }, cond = has_map("<leader>jc") },
+    { "<leader>jC", icon = { icon = "󰒃 ", hl = "MiniIconsYellow" }, cond = has_map("<leader>jC") },
+    { "<leader>jd", icon = { icon = "󰃤 ", hl = "MiniIconsRed" }, cond = has_map("<leader>jd") },
+    { "<leader>ji", icon = { icon = "󱄅 ", hl = "MiniIconsGreen" }, cond = has_map("<leader>ji") },
+    { "<leader>jl", icon = { icon = "󰐊 ", hl = "MiniIconsGreen" }, cond = has_map("<leader>jl") },
+    { "<leader>jL", icon = { icon = "󰌱 ", hl = "MiniIconsYellow" }, cond = has_map("<leader>jL") },
+    { "<leader>jm", mode = "x", icon = { icon = "󰊕 ", hl = "MiniIconsBlue" }, cond = has_map("<leader>jm", "x") },
+    { "<leader>jM", icon = { icon = "󰏖 ", hl = "MiniIconsBlue" }, cond = has_map("<leader>jM") },
+    { "<leader>jn", icon = { icon = "󰝒 ", hl = "MiniIconsGreen" }, cond = has_map("<leader>jn") },
+    { "<leader>jo", icon = { icon = "󰒺 ", hl = "MiniIconsGreen" }, cond = has_map("<leader>jo") },
+    { "<leader>jp", icon = { icon = "󰐱 ", hl = "MiniIconsAzure" }, cond = has_map("<leader>jp") },
+    { "<leader>jr", icon = { icon = " ", hl = "MiniIconsOrange" }, cond = has_map("<leader>jr") },
+    { "<leader>jR", icon = { icon = "󰐊 ", hl = "MiniIconsGreen" }, cond = has_map("<leader>jR") },
+    { "<leader>js", icon = { icon = "󰡄 ", hl = "MiniIconsGreen" }, cond = has_map("<leader>js") },
+    { "<leader>jS", icon = { icon = "󰙅 ", hl = "MiniIconsGreen" }, cond = has_map("<leader>jS") },
+    { "<leader>jt", icon = { icon = "󰙨 ", hl = "MiniIconsGreen" }, cond = has_map("<leader>jt") },
+    { "<leader>jT", icon = { icon = "󰙨 ", hl = "MiniIconsGreen" }, cond = has_map("<leader>jT") },
+    { "<leader>ju", icon = { icon = "󰑓 ", hl = "MiniIconsAzure" }, cond = has_map("<leader>ju") },
+    { "<leader>jU", icon = { icon = "󰚰 ", hl = "MiniIconsCyan" }, cond = has_map("<leader>jU") },
+    { "<leader>jv", mode = { "n", "x" }, icon = { icon = "󰫧 ", hl = "MiniIconsCyan" }, cond = has_map("<leader>jv") },
+    { "<leader>jw", icon = { icon = "󰃢 ", hl = "MiniIconsRed" }, cond = has_map("<leader>jw") },
+    { "<leader>jX", icon = { icon = "󰓛 ", hl = "MiniIconsRed" }, cond = has_map("<leader>jX") },
+
+    -- ── Tasks / Overseer (<leader>o*) ────────────────────────────────────────
+    { "<leader>ob", icon = { icon = "󰣪 ", hl = "MiniIconsOrange" }, cond = has_map("<leader>ob") },
+    { "<leader>oc", icon = { icon = "󰅖 ", hl = "MiniIconsRed" }, cond = has_map("<leader>oc") },
+    { "<leader>og", icon = { icon = "󰐱 ", hl = "MiniIconsAzure" }, cond = has_map("<leader>og") },
+    { "<leader>oI", icon = { icon = "󰋼 ", hl = "MiniIconsBlue" }, cond = has_map("<leader>oI") },
+    { "<leader>oj", icon = { icon = " ", hl = "MiniIconsOrange" }, cond = has_map("<leader>oj") },
+    { "<leader>ol", icon = { icon = "󰑓 ", hl = "MiniIconsBlue" }, cond = has_map("<leader>ol") },
+    { "<leader>oL", icon = { icon = "󰝰 ", hl = "MiniIconsCyan" }, cond = has_map("<leader>oL") },
+    { "<leader>om", icon = { icon = "󰏖 ", hl = "MiniIconsOrange" }, cond = has_map("<leader>om") },
+    { "<leader>oo", icon = { icon = "󰆍 ", hl = "MiniIconsYellow" }, cond = has_map("<leader>oo") },
+    { "<leader>oq", icon = { icon = "󱐋 ", hl = "MiniIconsYellow" }, cond = has_map("<leader>oq") },
+    { "<leader>oQ", icon = { icon = "󱨧 ", hl = "MiniIconsRed" }, cond = has_map("<leader>oQ") },
+    { "<leader>or", icon = { icon = "󰐊 ", hl = "MiniIconsGreen" }, cond = has_map("<leader>or") },
+    { "<leader>os", icon = { icon = "󰆓 ", hl = "MiniIconsGreen" }, cond = has_map("<leader>os") },
+    { "<leader>ot", icon = { icon = "󰙅 ", hl = "MiniIconsCyan" }, cond = has_map("<leader>ot") },
 
     -- ── Root level groups ────────────────────────────────────────────────────
     { "g", group = "Goto", icon = { icon = "󰜉 ", hl = "MiniIconsBlue" } },
