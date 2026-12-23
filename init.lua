@@ -54,6 +54,9 @@ do
   collectgarbage("stop")
 end
 
+-- The names 0.13 gave (`vim.uri.*`), on a Neovim before it.
+require("ported.core.polyfill").install(vim)
+
 -- Guard: abort with a clear message on old Neovim.
 if vim.fn.has("nvim-0.12") == 0 then
   vim.notify("This config requires Neovim >= 0.12.  Current: " .. tostring(vim.version()), vim.log.levels.ERROR)

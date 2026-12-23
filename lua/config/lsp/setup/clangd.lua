@@ -1,7 +1,7 @@
 local M = {}
 
 local function switch_source_header(bufnr, client)
-  local params = { uri = vim.uri_from_bufnr(bufnr) }
+  local params = { uri = vim.uri.from_buf(bufnr) }
   client:request("textDocument/switchSourceHeader", params, function(err, result)
     if err then
       vim.notify("Error switching source/header: " .. tostring(err.message or err), vim.log.levels.ERROR, {
@@ -17,7 +17,7 @@ local function switch_source_header(bufnr, client)
       return
     end
 
-    vim.api.nvim_command("edit " .. vim.uri_to_fname(result))
+    vim.api.nvim_command("edit " .. vim.uri.to_fname(result))
   end, bufnr)
 end
 

@@ -159,7 +159,7 @@ end
 -- ---------------------------------------------------------------------------
 
 do
-  local BUDGET_MS = 5
+  local BUDGET_MS = 5 * (tonumber(vim.env.NVIM_TEST_BUDGET_FACTOR) or 1)
   local builder = require("ui.statusline.builder")
   local win = vim.api.nvim_get_current_win()
 

@@ -52,5 +52,3 @@ lua/ui/
 | Fuzzy matching | `fuzzy.lua` (the command line adds a bonus for prefixes) |
 | What kind of project this is | `project.lua` |
 | Reading and mixing colours | `theme/color.lua`; roles in `theme/vocab.lua`; languages in `theme/accents.lua` |
-
-`annotate.lua`, `viewport.lua` and `results_panel.lua` are not used by anything yet.

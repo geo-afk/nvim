@@ -1,3 +1,6 @@
+# Runs every suite. -Skip leaves some out, by file name without the extension.
+param([string[]]$Skip = @())
+
 $ErrorActionPreference = "Stop"
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
@@ -23,6 +26,7 @@ $suites = @(
   "tests/explorer_search_spec.lua"
   "tests/explorer_ui_spec.lua"
   "tests/explorer_edit_spec.lua"
+  "tests/explorer_features_spec.lua"
   "tests/angular_lsp_spec.lua"
   "tests/java_config_spec.lua"
   "tests/sqls_spec.lua"
@@ -35,6 +39,8 @@ $suites = @(
   "tests/workspace_manager_providers_spec.lua"
   "tests/workspace_manager_stash_spec.lua"
 )
+
+$suites = @($suites | Where-Object { [IO.Path]::GetFileNameWithoutExtension($_) -notin $Skip })
 
 try {
   New-Item -ItemType Directory -Path $testEnvironment.XDG_STATE_HOME -Force | Out-Null

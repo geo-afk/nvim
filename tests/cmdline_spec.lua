@@ -548,7 +548,7 @@ end
 
 do
   local completion = require("ui.cmdline.completion")
-  local BUDGET_MS = 100 -- keystroke -> candidates
+  local BUDGET_MS = 100 * (tonumber(vim.env.NVIM_TEST_BUDGET_FACTOR) or 1) -- keystroke -> candidates
 
   local function ms(fn)
     local t0 = vim.uv.hrtime()

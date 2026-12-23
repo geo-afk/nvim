@@ -1,0 +1,237 @@
+-- Paths, compact folders, the file clipboard and moves that fail half way.
+
+local function assert_ok(value, message)
+  if not value then
+    error(message or "assertion failed")
+  end
+end
+
+local function assert_eq(actual, expected, message)
+  if actual ~= expected then
+    error((message or "values differ") .. "\nexpected: " .. vim.inspect(expected) .. "\nactual: " .. vim.inspect(actual))
+  end
+end
+
+local root = vim.fn.tempname():gsub("\\", "/")
+vim.opt.swapfile = false
+vim.opt.shadafile = "NONE"
+
+-- No git, no external listers: keep the spec hermetic.  File operations
+-- (copy/delete run PowerShell or cp/rm) still use the real vim.system.
+local real_system = vim.system
+vim.system = function(cmd, opts, on_exit)
+  local exe = type(cmd) == "table" and cmd[1] or ""
+  if exe ~= "git" and exe ~= "rg" and exe ~= "fd" then
+    return real_system(cmd, opts, on_exit)
+  end
+  local result = { code = 1, stdout = "", stderr = "" }
+  if on_exit then
+    vim.schedule(function()
+      on_exit(result)
+    end)
+  end
+  return { wait = function() return result end }
+end
+vim.lsp.get_clients = function()
+  return {}
+end
+
+local function path(rel)
+  return root .. "/" .. rel
+end
+
+
+local function write_file(rel, text)
+  vim.fn.mkdir(vim.fn.fnamemodify(path(rel), ":h"), "p")
+  local fd = assert(io.open(path(rel), "wb"))
+  fd:write(text or "")
+  fd:close()
+end
+
+local function read_file(rel)
+  local fd = assert(io.open(path(rel), "rb"), rel .. " should exist")
+  local text = fd:read("*a")
+  fd:close()
+  return text
+end
+
+local function exists(rel)
+  return vim.uv.fs_stat(path(rel)) ~= nil
+end
+
+local function wait_for(message, predicate)
+  assert_ok(vim.wait(8000, predicate, 20), message)
+end
+
+local tree = require("custom.explorer.tree")
+
+-- ── Paths ─────────────────────────────────────────────────────────────────
+assert_eq(tree.norm("C:\\"), "C:/", "a drive root keeps its slash: C: is that drive's current folder")
+assert_eq(tree.parent("C:/Users"), "C:/", "the parent of a top folder is the drive root")
+assert_eq(tree.parent("C:/"), "C:/", "which has no parent")
+assert_eq(tree.parent("/home"), "/", "and the same for /")
+assert_eq(tree.join("C:/", "Users"), "C:/Users", "joining to a root")
+assert_ok(tree.within("C:/Users/a", "C:/"), "everything on the drive is within its root")
+assert_ok(tree.within("/home", "/"), "and within /")
+assert_ok(not tree.within("/home/ab", "/home/a"), "a longer name is not inside")
+
+-- ── Setup ─────────────────────────────────────────────────────────────────
+write_file("app/src/main/java/App.java", "app")
+write_file("app/src/main/java/Util.java", "util")
+write_file("docs/a.md", "one")
+write_file("docs/b.md", "two")
+write_file("other/keep.txt", "")
+
+local S = require("custom.explorer.state")
+local explorer = require("custom.explorer")
+local actions = require("custom.explorer.actions")
+local undo = require("custom.explorer.undo")
+explorer.setup({ projects = { store_path = path(".projects.json") }, delete_to_trash = false, watch = "per_dir" })
+
+local function item_named(name)
+  for i, item in ipairs(S.items) do
+    if item.name == name then
+      return item, i
+    end
+  end
+end
+
+local function go_to(name)
+  local found
+  wait_for(name .. " should be listed", function()
+    local _, i = item_named(name)
+    found = i
+    return i ~= nil
+  end)
+  vim.api.nvim_set_current_win(S.win)
+  vim.api.nvim_win_set_cursor(S.win, { found, 0 })
+end
+
+local function press(key)
+  vim.api.nvim_feedkeys(vim.keycode(key), "xt", false)
+end
+
+local function run()
+  explorer.open({ root = root })
+
+  -- ── Compact folders ──────────────────────────────────────────────────────
+  go_to("app")
+  press("<CR>")
+  go_to("app/src/main/java")
+  local row = item_named("app/src/main/java")
+  assert_eq(row.path, path("app/src/main/java"), "the row stands for the deepest folder")
+  wait_for("its files are listed under it", function()
+    return item_named("App.java") ~= nil
+  end)
+  assert_eq(item_named("App.java").depth, 1, "one level in, not four")
+
+  go_to("App.java")
+  press("h")
+  wait_for("h on a file closes the whole row", function()
+    return item_named("app") ~= nil and item_named("App.java") == nil
+  end)
+  assert_eq(actions.current_item().name, "app", "and the cursor stays on it")
+
+  press("<CR>")
+  wait_for("it opens again in one step", function()
+    return item_named("App.java") ~= nil
+  end)
+  write_file("app/README.md", "")
+  actions.refresh()
+  wait_for("with a second entry the folders are listed apart", function()
+    return item_named("src/main/java") ~= nil and item_named("app") ~= nil
+  end)
+
+  -- ── Copy and paste ───────────────────────────────────────────────────────
+  go_to("docs")
+  press("<CR>")
+  go_to("a.md")
+  press("C")
+  press("V")
+  wait_for("pasting beside the original makes a copy", function()
+    return exists("docs/a copy.md")
+  end)
+  assert_eq(read_file("docs/a copy.md"), "one", "with its contents")
+  go_to("a.md")
+  press("V")
+  wait_for("a copy can be pasted again", function()
+    return exists("docs/a copy 2.md")
+  end)
+
+  -- ── Cut and paste ────────────────────────────────────────────────────────
+  go_to("b.md")
+  press("x")
+  assert_eq(require("custom.explorer.clipboard").mode_of(path("docs/b.md")), "cut", "the row is marked as cut")
+  go_to("other")
+  press("V")
+  wait_for("cut and paste moves", function()
+    return exists("other/b.md") and not exists("docs/b.md")
+  end)
+  assert_eq(require("custom.explorer.clipboard").get(), nil, "once")
+  assert_ok(undo.peek().label:find("move", 1, true), "and can be undone")
+  undo.pop().revert(function() end)
+  wait_for("undo moves it back", function()
+    return exists("docs/b.md") and not exists("other/b.md")
+  end)
+
+  -- ── A move that fails half way ───────────────────────────────────────────
+  local real_rename = vim.fn.rename
+  vim.fn.rename = function(from, to)
+    return from:find("b.md", 1, true) and 1 or real_rename(from, to)
+  end
+  local ok, err = actions._move_paths({ path("docs/a.md"), path("docs/b.md") }, path("other"))
+  vim.fn.rename = real_rename
+  assert_ok(not ok and err:find("1 of 2 moved", 1, true), "it says how far it got: " .. tostring(err))
+  undo.pop().revert(function() end)
+  assert_ok(exists("docs/a.md"), "and what moved can be moved back")
+
+  -- Nothing moves when one of them cannot.
+  write_file("other/b.md", "in the way")
+  ok = actions._move_paths({ path("docs/a.md"), path("docs/b.md") }, path("other"))
+  assert_ok(not ok and exists("docs/a.md"), "a conflict is found before anything moves")
+
+  -- ── Root, and what a sort shows ──────────────────────────────────────────
+  actions.refresh()
+  go_to("docs")
+  press("+")
+  wait_for("+ makes the folder the root", function()
+    return S.root == path("docs") and item_named("a.md") ~= nil
+  end)
+  S.sort_mode = "size"
+  actions.refresh()
+  local function gutter()
+    local text = ""
+    for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(S.buf, require("custom.explorer.gutter").NS, 0, -1, { details = true })) do
+      for _, chunk in ipairs(mark[4].virt_text or {}) do
+        text = text .. chunk[1]
+      end
+    end
+    return text
+  end
+  wait_for("sorting by size shows sizes", function()
+    return gutter():find("3B", 1, true) ~= nil
+  end)
+  S.sort_mode = nil
+  press("-")
+  wait_for("- goes back up", function()
+    return S.root == root
+  end)
+
+  -- ── Deleting several ─────────────────────────────────────────────────────
+  local deleted, errors
+  actions._ops.delete_all({ path("docs/a copy.md"), path("docs/a copy 2.md"), path("other") }, function(d, e)
+    deleted, errors = d, e
+  end)
+  wait_for("a batch finishes", function()
+    return deleted ~= nil
+  end)
+  assert_eq(#deleted, 3, "all of them are gone: " .. vim.inspect(errors))
+end
+
+local success, err = xpcall(run, debug.traceback)
+pcall(explorer.close, { wipe = true })
+vim.fn.delete(root, "rf")
+if not success then
+  error(err)
+end
+print("explorer_features_spec: ok")

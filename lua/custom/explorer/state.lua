@@ -35,6 +35,8 @@ local S = {
 
   filter = nil,
   marks = {},
+  -- clipboard.lua: { mode, paths, lookup } while something is cut or copied
+  clipboard = nil,
   recent_roots = {},
 
   -- Search result cursor (search.lua).  Tree text is highlighted by the

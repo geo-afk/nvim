@@ -32,6 +32,9 @@ M.defaults = {
   show_hidden = false,
   -- Initial sort: "name" | "type" | "modified" | "size" (cycle with S).
   sort = "name",
+  -- Show folders that hold nothing but one folder on a single row:
+  -- "src/main/java" instead of three levels.
+  compact_folders = true,
   show_git = true,
   follow_file = true,
   auto_close = false,
@@ -115,6 +118,7 @@ M.defaults = {
     open = { "<CR>", "l" },
     close_dir = "h",
     go_up = "-",
+    root_here = "+",
     vsplit = "v",
     split = "s",
     tab = "t",
@@ -122,6 +126,10 @@ M.defaults = {
     delete = "d",
     rename = "r",
     copy = "c",
+    -- File clipboard: cut, copy, paste into the folder under the cursor.
+    clip_cut = "x",
+    clip_copy = "C",
+    clip_paste = "V",
     move = "m",
     toggle_hidden = ".",
     cycle_sort = "S",
@@ -134,6 +142,13 @@ M.defaults = {
     copy_path = "y",
     file_info = "i",
     preview = "p",
+    -- Scroll the preview while it is open (otherwise they page the tree).
+    preview_down = "<C-f>",
+    preview_up = "<C-b>",
+    open_external = "gx",
+    show_in_files = "gX",
+    grep_folder = "F",
+    terminal_here = "gt",
     mark = "M",
     undo = "u",
     edit_mode = "ge",

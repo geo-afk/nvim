@@ -22,7 +22,7 @@ local did_setup = false
 local function path_is_within(path, root)
   return type(path) == "string"
     and type(root) == "string"
-    and (path == root or vim.startswith(path, root .. "/"))
+    and tree.within(path, root)
 end
 
 local ROOT_MARKERS = {
@@ -238,6 +238,10 @@ local function use_recursive()
   elseif mode == "per_dir" then
     return false
   end
+  -- A whole drive changes all the time; watch only what is shown of it.
+  if S.root and tree.is_top(S.root) then
+    return false
+  end
   return vim.fn.has("win32") == 1 or vim.fn.has("mac") == 1
 end
 
@@ -249,7 +253,7 @@ local function watch_dir(dir, recursive)
   if not w then
     return nil
   end
-  local prefix = dir == S.root and "" or dir:sub(#S.root + 2) .. "/"
+  local prefix = dir == S.root and "" or dir:sub(#tree.prefix(S.root) + 1) .. "/"
   local ok = w:start(
     dir,
     { recursive = recursive },
@@ -278,7 +282,7 @@ function M._sync_watchers()
     wanted[git_dir] = true
   end
   for dir, open in pairs(S.open_dirs or {}) do
-    if open and vim.startswith(dir, S.root .. "/") and vim.fn.isdirectory(dir) == 1 then
+    if open and dir ~= S.root and tree.within(dir, S.root) and vim.fn.isdirectory(dir) == 1 then
       wanted[dir] = true
     end
   end
@@ -466,7 +470,7 @@ function M.reveal(path)
 
   -- ── Slow path: tree needs to be rebuilt ───────────────────────────────
   -- Expand every ancestor directory so the file becomes visible after build.
-  local rel = path:sub(#S.root + 2)
+  local rel = path:sub(#tree.prefix(S.root) + 1)
   local parts = vim.split(rel, "/", { plain = true })
   local acc = S.root
   for i = 1, #parts - 1 do
@@ -501,7 +505,7 @@ function M.open(opts)
   -- we should stay at the project root, not fall back to the current file's
   -- directory.
   local current_buf_path = tree.norm(fn.fnamemodify(api.nvim_buf_get_name(0), ":p"))
-  local in_root = S.root and (current_buf_path == S.root or vim.startswith(current_buf_path, S.root .. "/"))
+  local in_root = S.root and tree.within(current_buf_path, S.root)
   local root_exists = S.root and fn.isdirectory(S.root) == 1
   local needs_redetect = not S.root
     or not root_exists

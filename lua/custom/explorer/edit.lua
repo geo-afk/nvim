@@ -40,12 +40,12 @@ local function rel(path)
   if path == S.root then
     return "."
   end
-  local prefix = S.root .. "/"
+  local prefix = tree.prefix(S.root)
   return vim.startswith(path, prefix) and path:sub(#prefix + 1) or fn.fnamemodify(path, ":~")
 end
 
 local function is_under(path, parent)
-  return path == parent or vim.startswith(path, parent .. "/")
+  return tree.within(path, parent)
 end
 
 function M.active()
@@ -449,9 +449,7 @@ local function execute(p, done)
       fileops.will_delete(del_paths)
       fileops.close_buffers(del_paths)
     end
-    ops.run_sequence(del_paths, function(path, cb)
-      ops.delete(path, cb)
-    end, function(del_errors)
+    ops.delete_all(del_paths, function(_, del_errors)
       vim.list_extend(errors, del_errors)
       if #del_paths > 0 then
         local gone = {}
@@ -463,6 +461,7 @@ local function execute(p, done)
         fileops.did_delete(gone)
       end
 
+      fileops.will_create(p.creates)
       for _, c in ipairs(p.creates) do
         if c.is_dir then
           if fn.mkdir(c.path, "p") == 0 then
@@ -482,6 +481,10 @@ local function execute(p, done)
         end
       end
 
+      fileops.did_create(vim.tbl_filter(function(c)
+        return vim.uv.fs_stat(c.path) ~= nil
+      end, p.creates))
+
       -- One undo entry for the whole batch (deletes are in the trash).
       if #undo_moves + #undo_trash > 0 then
         require("custom.explorer.undo").push({
@@ -496,9 +499,7 @@ local function execute(p, done)
               end
             end
             fileops.close_buffers(undo_trash)
-            ops.run_sequence(undo_trash, function(path, step_cb)
-              ops.delete(path, step_cb)
-            end, function(trash_errs)
+            ops.delete_all(undo_trash, function(_, trash_errs)
               vim.list_extend(errs, trash_errs)
               cb(#errs == 0, table.concat(errs, "\n"))
             end)

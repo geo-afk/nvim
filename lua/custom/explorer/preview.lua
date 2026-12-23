@@ -212,6 +212,20 @@ function M.open()
   show(current_item())
 end
 
+---Half a page down (1) or up (-1).  With no preview open the keys page the
+---tree as they do anywhere.
+---@param direction 1|-1
+function M.scroll(direction)
+  local key = vim.keycode(direction > 0 and (M.is_open() and "<C-d>" or "<C-f>") or (M.is_open() and "<C-u>" or "<C-b>"))
+  if not M.is_open() then
+    vim.cmd("normal! " .. key)
+    return
+  end
+  api.nvim_win_call(P.win, function()
+    vim.cmd("normal! " .. key)
+  end)
+end
+
 function M.toggle()
   if M.is_open() then
     M.close()

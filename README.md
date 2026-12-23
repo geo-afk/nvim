@@ -231,6 +231,23 @@ Features:
 ### `custom.explorer`
 A custom file explorer with Git status, project pinning, and filesystem watching.
 - `:Explorer`, `:ExplorerReveal`, `:ExplorerProjects`, `:ExplorerFitWidth`
+- `?` lists every key. Beyond opening and filtering:
+
+  | Key | Action |
+  |---|---|
+  | `x` / `C` / `V` | Cut, copy, paste files (marked items or the one under the cursor) |
+  | `M` | Mark, to act on several at once |
+  | `ge` | Edit the tree as text; `:w` applies the changes |
+  | `u` | Undo the last rename, move, copy or create |
+  | `+` / `-` | Make this folder the root / go up one level |
+  | `F` | Search text in this folder |
+  | `gt` | Open a terminal in this folder |
+  | `gx` / `gX` | Open with the system app / show in the file manager |
+  | `p`, `<C-f>`, `<C-b>` | Preview, and scroll it |
+  | `S` | Sort by name, type, modified or size (the last two show the value) |
+
+- Folders that hold only one folder share a row (`src/main/java`). Turn this off
+  with `compact_folders = false`.
 - The search prompt is a fixed, borderless header region managed by the explorer
   layout. It shares the sidebar background and width, uses a quiet spacing row,
   and never moves when tree or filtered-result rows scroll. The compact

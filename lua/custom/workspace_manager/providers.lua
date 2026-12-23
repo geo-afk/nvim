@@ -416,9 +416,9 @@ M.register({
       win = vim.api.nvim_get_current_win()
       vim.api.nvim_win_set_buf(win, meta.buf)
       if meta.split.vertical then
-        pcall(vim.api.nvim_win_set_width, win, meta.split.width)
+        pcall(require("ported.core.polyfill").resize, win, meta.split.width)
       else
-        pcall(vim.api.nvim_win_set_height, win, meta.split.height)
+        pcall(require("ported.core.polyfill").resize, win, nil, meta.split.height)
       end
     end
     apply_win_options(win, meta.win_options)

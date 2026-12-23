@@ -260,7 +260,7 @@ local function rel_to_root(root, path)
   if path == root then
     return ""
   end
-  local prefix = root .. "/"
+  local prefix = require("custom.explorer.tree").prefix(root)
   if vim.startswith(path, prefix) then
     return path:sub(#prefix + 1)
   end
@@ -298,7 +298,7 @@ function M.rooted_path_input(opts, on_submit)
       on_submit(normalized)
       return
     end
-    on_submit(root .. "/" .. normalized)
+    on_submit(require("custom.explorer.tree").prefix(root) .. normalized)
   end)
 end
 
@@ -409,10 +409,28 @@ function M.file_info(item)
     return string.format("%o (%s)", bit.band(mode, 0x1ff), table.concat(out))
   end
 
+  local function contents()
+    local files, folders = 0, 0
+    local handle = uv.fs_scandir(item.path)
+    while handle do
+      local name, kind = uv.fs_scandir_next(handle)
+      if not name then
+        break
+      end
+      if kind == "directory" then
+        folders = folders + 1
+      else
+        files = files + 1
+      end
+    end
+    local plural = require("ui.format").plural
+    return plural(folders, "folder") .. ", " .. plural(files, "file")
+  end
+
   local lines = {
     " Path         " .. fn.fnamemodify(item.path, ":~"),
     " Type         " .. stat.type .. (ls and ls.type == "link" and " (symlink)" or ""),
-    " Size         " .. (item.is_dir and "—" or fmt_size(stat.size)),
+    item.is_dir and " Contains     " .. contents() or " Size         " .. fmt_size(stat.size),
     " Modified     " .. fmt_time(stat.mtime and stat.mtime.sec),
     " Created      " .. fmt_time(stat.birthtime and stat.birthtime.sec),
     " Accessed     " .. fmt_time(stat.atime and stat.atime.sec),

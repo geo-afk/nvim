@@ -88,6 +88,7 @@ M.toggle = api.toggle
 M.set_mode = api.set_mode
 M.toggle_mode = api.toggle_mode
 M.new_term = api.new_term
+M.open_at = api.open_at
 M.new_automation_term = api.new_automation_term
 M.delete_term = api.delete_term
 M.focus_sidebar = api.focus_sidebar

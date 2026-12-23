@@ -85,7 +85,7 @@ local function is_dir(path)
 end
 
 local function uri(path)
-  return vim.uri_from_fname(path)
+  return vim.uri.from_fname(path)
 end
 
 ---Send a will* request and apply the returned WorkspaceEdit.
@@ -195,6 +195,28 @@ function M.rename_buffers(pairs_)
   end
 end
 
+-- ── Create ────────────────────────────────────────────────────────────────
+
+local function file_params(entries)
+  local files = {}
+  for _, e in ipairs(entries) do
+    files[#files + 1] = { uri = uri(e.path) }
+  end
+  return { files = files }
+end
+
+---Call before creating on disk: a server may fill the new file in (a package
+---declaration, a module header).
+---@param entries {path: string, is_dir: boolean}[]
+function M.will_create(entries)
+  request_will("willCreate", ms.workspace_willCreateFiles, entries, file_params)
+end
+
+---@param entries {path: string, is_dir: boolean}[]
+function M.did_create(entries)
+  notify_did("didCreate", ms.workspace_didCreateFiles, entries, file_params)
+end
+
 -- ── Delete ────────────────────────────────────────────────────────────────
 
 local function delete_entries(paths)
@@ -205,25 +227,17 @@ local function delete_entries(paths)
   return entries
 end
 
-local function delete_params(entries)
-  local files = {}
-  for _, e in ipairs(entries) do
-    files[#files + 1] = { uri = uri(e.path) }
-  end
-  return { files = files }
-end
-
 ---Call before deleting on disk.
 ---@param paths string[]
 function M.will_delete(paths)
-  request_will("willDelete", ms.workspace_willDeleteFiles, delete_entries(paths), delete_params)
+  request_will("willDelete", ms.workspace_willDeleteFiles, delete_entries(paths), file_params)
 end
 
 ---Call after deleting on disk with the paths that were actually removed.
 ---Directory-ness cannot be stat'ed any more, so callers pass it along.
 ---@param entries {path: string, is_dir: boolean}[]
 function M.did_delete(entries)
-  notify_did("didDelete", ms.workspace_didDeleteFiles, entries, delete_params)
+  notify_did("didDelete", ms.workspace_didDeleteFiles, entries, file_params)
 end
 
 ---Close buffers for paths about to be deleted, keeping window layout.

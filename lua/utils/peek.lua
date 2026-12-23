@@ -333,7 +333,7 @@ local function peek_lsp_result(lsp_method, title_prefix, no_result_msg)
       for i, entry in ipairs(result) do
         local location = entry.location
         local uri = location.uri or location.targetUri
-        local filepath = vim.uri_to_fname(uri)
+        local filepath = vim.uri.to_fname(uri)
         local formatted_path = format_path_for_title(filepath)
         local range = location.range or location.targetSelectionRange or location.targetRange
         local lnum = range and range.start and range.start.line + 1 or 0
@@ -373,9 +373,9 @@ local function peek_lsp_result(lsp_method, title_prefix, no_result_msg)
       local encoding = result[1].encoding
       local uri = location.uri or location.targetUri
       local range = location.range or location.targetSelectionRange or location.targetRange
-      local bufnr = vim.uri_to_bufnr(uri)
+      local bufnr = vim.uri.to_buf(uri)
       vim.fn.bufload(bufnr)
-      local filepath = vim.uri_to_fname(uri)
+      local filepath = vim.uri.to_fname(uri)
       local formatted_path = format_path_for_title(filepath)
       local title = " " .. title_prefix .. " @" .. formatted_path .. " "
       local win = create_popup_window(bufnr, title)

@@ -1,9 +1,6 @@
 --- Coalesce rapid events while keeping callback errors outside libuv's loop.
 ---
---- The busiest primitive here: `ui.annotate` builds one per annotator and
---- five more modules build their own, and between them they are called on
---- `CursorMoved`, `TextChanged` and `WinScrolled` — several times per
---- keystroke, for as long as the editor is open.
+--- Called several times per keystroke for as long as the editor is open.
 ---
 --- So the timer's callback is built once, when the debouncer is, and reads
 --- the pending arguments from an upvalue. The first version built it inside

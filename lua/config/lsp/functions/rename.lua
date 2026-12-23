@@ -67,7 +67,7 @@ local function get_affected_files_and_edit(newName, cb)
         local uri = change.textDocument and change.textDocument.uri
         if uri and not seen[uri] then
           seen[uri] = true
-          local path = vim.uri_to_fname(uri)
+          local path = vim.uri.to_fname(uri)
           local rel = vim.fn.fnamemodify(path, ":~:.")
           table.insert(files, rel)
         end
@@ -76,7 +76,7 @@ local function get_affected_files_and_edit(newName, cb)
       for uri, _ in pairs(result.changes) do
         if not seen[uri] then
           seen[uri] = true
-          local path = vim.uri_to_fname(uri)
+          local path = vim.uri.to_fname(uri)
           local rel = vim.fn.fnamemodify(path, ":~:.")
           table.insert(files, rel)
         end
@@ -102,7 +102,7 @@ local function apply_rename_in_current_file(newName)
       return
     end
     -- Filter to current buffer only
-    local current_uri = vim.uri_from_bufnr(0)
+    local current_uri = vim.uri.from_buf(0)
     local filtered = { changes = {}, documentChanges = {} }
     if result.documentChanges then
       for _, change in ipairs(result.documentChanges) do

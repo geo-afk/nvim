@@ -47,7 +47,7 @@ function M.fit_to_content(lines, opts)
     return
   end
   S.fitted_width = wanted
-  api.nvim_win_set_width(S.win, wanted)
+  require("ported.core.polyfill").resize(S.win, wanted)
   M.apply_window_options(S.win)
   require("custom.explorer.search_ui").paint()
 end
@@ -189,7 +189,7 @@ function M.set_expanded(expanded)
     return
   end
   S.width_expanded = expanded == true
-  api.nvim_win_set_width(S.win, target_width(S.width_expanded))
+  require("ported.core.polyfill").resize(S.win, target_width(S.width_expanded))
   M.apply_window_options(S.win)
   require("custom.explorer.search_ui").paint()
 end
@@ -218,6 +218,7 @@ function M.keymap_spec()
     { section = "Navigate", key = "open", desc = "Open file / toggle folder", run = A.open_or_toggle },
     { section = "Navigate", key = "close_dir", desc = "Collapse folder / go to parent", run = A.close_dir },
     { section = "Navigate", key = "go_up", desc = "Root up one level", run = A.go_up },
+    { section = "Navigate", key = "root_here", desc = "Make this folder the root", run = A.root_here },
     {
       section = "Navigate",
       key = "expand_all",
@@ -230,10 +231,17 @@ function M.keymap_spec()
     { section = "Open", key = "vsplit", desc = "Open in vertical split", run = A.vsplit },
     { section = "Open", key = "split", desc = "Open in horizontal split", run = A.split },
     { section = "Open", key = "tab", desc = "Open in new tab", run = A.tab_open },
+    { section = "Open", key = "open_external", desc = "Open with the system app", run = A.open_external },
+    { section = "Open", key = "show_in_files", desc = "Show in the system file manager", run = A.show_in_files },
+    { section = "Open", key = "grep_folder", desc = "Search text in this folder", run = A.grep_folder },
+    { section = "Open", key = "terminal_here", desc = "Terminal in this folder", run = A.terminal_here },
     { section = "Files", key = "add", desc = "New file (end with / for folder)", run = A.add },
     { section = "Files", key = "rename", desc = "Rename / move by path", run = A.rename },
     { section = "Files", key = "copy", desc = "Copy item or marked items", run = A.copy },
     { section = "Files", key = "move", desc = "Move into a folder (picker)", run = A.move },
+    { section = "Files", key = "clip_cut", desc = "Cut item or marked items", run = A.clip_cut },
+    { section = "Files", key = "clip_copy", desc = "Copy item or marked items to paste", run = A.clip_copy },
+    { section = "Files", key = "clip_paste", desc = "Paste into this folder", run = A.clip_paste },
     { section = "Files", key = "delete", desc = "Delete item or marked items", run = A.delete },
     { section = "Files", key = "mark", desc = "Toggle mark", run = A.toggle_mark },
     { section = "Files", key = "undo", desc = "Undo last rename/move/copy/create", run = A.undo },
@@ -294,6 +302,22 @@ function M.keymap_spec()
       desc = "Toggle preview",
       run = function()
         require("custom.explorer.preview").toggle()
+      end,
+    },
+    {
+      section = "Info",
+      key = "preview_down",
+      desc = "Scroll preview down",
+      run = function()
+        require("custom.explorer.preview").scroll(1)
+      end,
+    },
+    {
+      section = "Info",
+      key = "preview_up",
+      desc = "Scroll preview up",
+      run = function()
+        require("custom.explorer.preview").scroll(-1)
       end,
     },
     { section = "Info", key = "file_info", desc = "File info", run = A.file_info },

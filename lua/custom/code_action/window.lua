@@ -253,21 +253,21 @@ local function summarize_workspace_edit(edit)
     local uris = vim.tbl_keys(edit.changes)
     table.sort(uris)
     for _, uri in ipairs(uris) do
-      add_change(vim.fn.fnamemodify(vim.uri_to_fname(uri), ":~:."), edit.changes[uri])
+      add_change(vim.fn.fnamemodify(vim.uri.to_fname(uri), ":~:."), edit.changes[uri])
     end
   elseif edit.documentChanges then
     for _, change in ipairs(edit.documentChanges) do
       if change.kind == "create" then
-        lines[#lines + 1] = ("Create %s"):format(vim.fn.fnamemodify(vim.uri_to_fname(change.uri), ":~:."))
+        lines[#lines + 1] = ("Create %s"):format(vim.fn.fnamemodify(vim.uri.to_fname(change.uri), ":~:."))
       elseif change.kind == "rename" then
         lines[#lines + 1] = ("Rename %s → %s"):format(
-          vim.fn.fnamemodify(vim.uri_to_fname(change.oldUri), ":~:."),
-          vim.fn.fnamemodify(vim.uri_to_fname(change.newUri), ":~:.")
+          vim.fn.fnamemodify(vim.uri.to_fname(change.oldUri), ":~:."),
+          vim.fn.fnamemodify(vim.uri.to_fname(change.newUri), ":~:.")
         )
       elseif change.kind == "delete" then
-        lines[#lines + 1] = ("Delete %s"):format(vim.fn.fnamemodify(vim.uri_to_fname(change.uri), ":~:."))
+        lines[#lines + 1] = ("Delete %s"):format(vim.fn.fnamemodify(vim.uri.to_fname(change.uri), ":~:."))
       elseif change.textDocument and change.edits then
-        add_change(vim.fn.fnamemodify(vim.uri_to_fname(change.textDocument.uri), ":~:."), change.edits)
+        add_change(vim.fn.fnamemodify(vim.uri.to_fname(change.textDocument.uri), ":~:."), change.edits)
       end
     end
   end
@@ -358,7 +358,7 @@ local function compute_diff(action, client)
   end
 
   local function diff_uri(uri, text_edits)
-    local fname = vim.uri_to_fname(uri)
+    local fname = vim.uri.to_fname(uri)
     local rel = vim.fn.fnamemodify(fname, ":~:.")
 
     local orig = {}
@@ -462,15 +462,15 @@ local function compute_diff(action, client)
       if change.kind == "rename" then
         add_meta(
           ("Rename: %s -> %s"):format(
-            vim.fn.fnamemodify(vim.uri_to_fname(change.oldUri), ":~:."),
-            vim.fn.fnamemodify(vim.uri_to_fname(change.newUri), ":~:.")
+            vim.fn.fnamemodify(vim.uri.to_fname(change.oldUri), ":~:."),
+            vim.fn.fnamemodify(vim.uri.to_fname(change.newUri), ":~:.")
           ),
           HL.Header
         )
       elseif change.kind == "delete" then
-        add_meta(("Delete: %s"):format(vim.fn.fnamemodify(vim.uri_to_fname(change.uri), ":~:.")), HL.DiffDelete)
+        add_meta(("Delete: %s"):format(vim.fn.fnamemodify(vim.uri.to_fname(change.uri), ":~:.")), HL.DiffDelete)
       elseif change.kind == "create" then
-        add_meta(("Create: %s"):format(vim.fn.fnamemodify(vim.uri_to_fname(change.uri), ":~:.")), HL.DiffAdd)
+        add_meta(("Create: %s"):format(vim.fn.fnamemodify(vim.uri.to_fname(change.uri), ":~:.")), HL.DiffAdd)
       elseif change.textDocument and change.edits then
         diff_uri(change.textDocument.uri, change.edits)
       end

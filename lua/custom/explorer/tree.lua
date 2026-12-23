@@ -38,13 +38,34 @@ M.norm = function(p)
   if p == "/" then
     return p
   end -- preserve filesystem root
-  return (p:gsub("/$", "")) -- strip trailing slash
+  p = p:gsub("/$", "") -- strip trailing slash
+  -- A bare "C:" is the current folder of that drive, not its root.
+  return p:match("^%a:$") and p .. "/" or p
 end
 M.join = function(a, b)
   return M.norm(a .. "/" .. b)
 end
 M.parent = function(p)
-  return p:match("^(.*)/[^/]+$") or "/"
+  local up = p:match("^(.*)/[^/]+$")
+  if not up then
+    return p:match("^%a:/$") and p or "/"
+  end
+  if up == "" then
+    return "/"
+  end
+  return up:match("^%a:$") and up .. "/" or up
+end
+---`dir` as the start of every path inside it ("C:/" and "/" already are).
+M.prefix = function(dir)
+  return dir:sub(-1) == "/" and dir or dir .. "/"
+end
+---Whether `path` is `dir` or inside it.
+M.within = function(path, dir)
+  return path == dir or vim.startswith(path, M.prefix(dir))
+end
+---A drive or filesystem root.
+M.is_top = function(path)
+  return M.parent(path) == path
 end
 
 -- ── Sort modes ────────────────────────────────────────────────────────────
@@ -245,6 +266,49 @@ local function build_prefix(parents_last, depth, is_last, tc)
   return table.concat(parts)
 end
 
+-- ── Compact folders ───────────────────────────────────────────────────────
+--
+-- An open folder holding nothing but one folder shares its row with it, as
+-- far down as that goes: "src/main/java".  The row then stands for the
+-- deepest folder (new files go there, a rename renames it), and `_chain`
+-- lists the folders it runs through, first to last, so the row can be
+-- closed as a whole (see M.set_open).
+
+local function follow_chain(item, tok, done)
+  if not cfg.get().compact_folders then
+    done()
+    return
+  end
+  local hidden = S.hidden_count
+  scan(item.path, cfg.get().show_hidden, function(entries)
+    S.hidden_count = hidden -- walk() scans the last folder again and counts it
+    if S.build_tok ~= tok then
+      return
+    end
+    local only = #entries == 1 and entries[1] or nil
+    -- Not through links: they can lead back to where they are.
+    if not (only and only.type == "directory" and not only.is_link) then
+      done()
+      return
+    end
+    item._chain = item._chain or { item.path }
+    item._chain[#item._chain + 1] = only.path
+    item.path = only.path
+    item.name = item.name .. "/" .. only.name
+    S.open_dirs[only.path] = true -- it is on screen, open: watch it
+    follow_chain(item, tok, done)
+  end)
+end
+
+---Open or close the folder of a row, with every folder the row runs through.
+---@param item table
+---@param open boolean
+function M.set_open(item, open)
+  for _, path in ipairs(item._chain or { item.path }) do
+    S.open_dirs[path] = open or nil
+  end
+end
+
 -- ── DFS walk ─────────────────────────────────────────────────────────────
 -- Normal mode: only recurse into open dirs.
 -- Filter mode: recurse into ALL dirs; only show dirs with matching descendants.
@@ -319,7 +383,7 @@ local function walk(path, depth, parents_last, tok, result, filter, tc, on_done)
             return
           else
             -- Normal mode: always show dir; recurse only if open
-            result[#result + 1] = {
+            local item = {
               path = e.path,
               name = e.name,
               depth = depth,
@@ -327,13 +391,17 @@ local function walk(path, depth, parents_last, tok, result, filter, tc, on_done)
               is_open = is_open,
               is_last = is_last,
               is_link = e.is_link,
+              mtime = e.mtime,
               _prefix = prefix,
             }
+            result[#result + 1] = item
             if is_open then
-              walk(e.path, depth + 1, parents_last, tok, result, filter, tc, function()
-                -- ── Restore after async return ─────────────────────────
-                parents_last[depth + 1] = snapshot
-                process(i + 1)
+              follow_chain(item, tok, function()
+                walk(item.path, depth + 1, parents_last, tok, result, filter, tc, function()
+                  -- ── Restore after async return ───────────────────────
+                  parents_last[depth + 1] = snapshot
+                  process(i + 1)
+                end)
               end)
               return
             end
@@ -354,6 +422,8 @@ local function walk(path, depth, parents_last, tok, result, filter, tc, on_done)
               is_open = false,
               is_last = is_last,
               is_link = e.is_link,
+              mtime = e.mtime,
+              size = e.size,
               _prefix = prefix,
             }
           end
@@ -423,7 +493,7 @@ local function build_from_index(files, filter, tc)
   local root_node = { children = {}, by_name = {} }
   for i, e in ipairs(matched) do
     local node = root_node
-    local acc = S.root
+    local acc = M.prefix(S.root):sub(1, -2)
     local parts = vim.split(e.rel, "/", { plain = true })
     for d = 1, #parts - 1 do
       acc = acc .. "/" .. parts[d]
@@ -497,7 +567,7 @@ function M.build(tok, filter, done)
 
   -- Changes view: only files git reports, as a fully expanded tree.
   if S.view == "changes" then
-    local prefix = S.root .. "/"
+    local prefix = M.prefix(S.root)
     local rels = {}
     for path in pairs(S.git or {}) do
       if vim.startswith(path, prefix) then

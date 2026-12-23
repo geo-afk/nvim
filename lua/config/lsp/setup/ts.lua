@@ -34,7 +34,7 @@ function M.ts_setup(client)
       return
     end
 
-    local ok, fname = pcall(vim.uri_to_fname, uri)
+    local ok, fname = pcall(vim.uri.to_fname, uri)
     if not ok or type(fname) ~= "string" or fname == "" then
       notify("Failed to resolve move-to-file URI: " .. tostring(uri), vim.log.levels.ERROR)
       return

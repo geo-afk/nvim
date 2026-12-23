@@ -6,6 +6,7 @@ local tree = require("custom.explorer.tree")
 local render = require("custom.explorer.render")
 local git = require("custom.explorer.git")
 local marks = require("custom.explorer.marks")
+local clipboard = require("custom.explorer.clipboard")
 local move_picker = require("custom.explorer.move")
 local store = require("custom.explorer.project_store")
 local ui = require("custom.explorer.ui")
@@ -40,7 +41,7 @@ local function selected_paths(paths)
     if path ~= "" and not seen[path] and path_exists(path) then
       local nested = false
       for _, kept in ipairs(out) do
-        if path == kept or vim.startswith(path, kept .. "/") then
+        if tree.within(path, kept) then
           nested = true
           break
         end
@@ -69,7 +70,7 @@ local function rel_to_root(path)
   if path == S.root then
     return ""
   end
-  local prefix = S.root .. "/"
+  local prefix = tree.prefix(S.root)
   if vim.startswith(path, prefix) then
     return path:sub(#prefix + 1)
   end
@@ -82,16 +83,25 @@ local function is_subpath(path, parent)
   end
   path = tree.norm(path)
   parent = tree.norm(parent)
-  return path == parent or vim.startswith(path, parent .. "/")
+  return tree.within(path, parent)
 end
 
+---Delete for good.
 local function remove_path_async(path, cb)
-  local stat = vim.uv.fs_stat(path)
+  local stat = vim.uv.fs_lstat(path)
   if not stat then
     cb(true)
     return
   end
 
+  if stat.type ~= "directory" then
+    vim.uv.fs_unlink(path, vim.schedule_wrap(function(err)
+      cb(err == nil, err)
+    end))
+    return
+  end
+
+  -- A folder can hold any amount: leave it to a process, off the main loop.
   local cmd
   if fn.has("win32") == 1 then
     cmd = {
@@ -143,32 +153,22 @@ local function copy_path_async(src, dest, cb)
     fn.mkdir(parent, "p")
   end
 
-  local cmd
-  if fn.has("win32") == 1 then
-    if is_dir then
-      cmd = { "robocopy", src, dest, "/e", "/ndl", "/nfl", "/njh", "/njs" }
-    else
-      cmd = {
-        "powershell",
-        "-NoProfile",
-        "-NonInteractive",
-        "-Command",
-        ("Copy-Item -LiteralPath %s -Destination %s"):format(shell_quote_pwsh(src), shell_quote_pwsh(dest)),
-      }
-    end
-  else
-    if is_dir then
-      cmd = { "cp", "-r", src, dest }
-    else
-      cmd = { "cp", src, dest }
-    end
+  if not is_dir then
+    -- `excl`: never over a file that appeared since the check above.
+    vim.uv.fs_copyfile(src, dest, { excl = true }, vim.schedule_wrap(function(err)
+      cb(err == nil, err)
+    end))
+    return
   end
+
+  local cmd = fn.has("win32") == 1 and { "robocopy", src, dest, "/e", "/ndl", "/nfl", "/njh", "/njs" }
+    or { "cp", "-r", src, dest }
 
   vim.system(cmd, { text = true }, vim.schedule_wrap(function(out)
     local code = out.code or 0
     local ok = false
-    if fn.has("win32") == 1 and is_dir then
-      ok = code < 8
+    if fn.has("win32") == 1 then
+      ok = code < 8 -- robocopy: 8 and up are failures
     else
       ok = code == 0
     end
@@ -181,6 +181,45 @@ local function copy_path_async(src, dest, cb)
   end))
 end
 
+---Send `paths` to the Recycle Bin in as few processes as fit on a command
+---line: starting PowerShell costs far more than the deletion.
+---@param cb fun(errors: table<string, string>) by path
+local function recycle_async(paths, cb)
+  local BATCH = 60
+  local errors = {}
+  local function batch(from)
+    if from > #paths then
+      cb(errors)
+      return
+    end
+    local slice = vim.list_slice(paths, from, from + BATCH - 1)
+    local script = ([[
+      Add-Type -AssemblyName Microsoft.VisualBasic
+      $fs = [Microsoft.VisualBasic.FileIO.FileSystem]
+      foreach ($p in @(%s)) {
+        try {
+          if (Test-Path -LiteralPath $p -PathType Container) { $fs::DeleteDirectory($p, 'OnlyErrorDialogs', 'SendToRecycleBin') }
+          else { $fs::DeleteFile($p, 'OnlyErrorDialogs', 'SendToRecycleBin') }
+        } catch { [Console]::Error.WriteLine($_.Exception.Message) }
+      }]]):format(table.concat(vim.tbl_map(shell_quote_pwsh, slice), ","))
+    vim.system(
+      { "powershell", "-NoProfile", "-NonInteractive", "-Command", script },
+      { text = true },
+      vim.schedule_wrap(function(out)
+        -- What is still there was not recycled, whatever the exit code says.
+        for _, p in ipairs(slice) do
+          if vim.uv.fs_lstat(p) then
+            local why = vim.trim(out.stderr or "")
+            errors[p] = "failed to recycle " .. p .. (why ~= "" and (": " .. why) or "")
+          end
+        end
+        batch(from + BATCH)
+      end)
+    )
+  end
+  batch(1)
+end
+
 local function delete_path_async(path, cb)
   if not path_exists(path) then
     cb(true)
@@ -189,26 +228,9 @@ local function delete_path_async(path, cb)
 
   if cfg.get().delete_to_trash ~= false then
     if fn.has("win32") == 1 then
-      local stat = vim.uv.fs_stat(path)
-      local is_dir = stat and stat.type == "directory"
-      local cmd = is_dir
-          and ([[Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory(%s, 'OnlyErrorDialogs', 'SendToRecycleBin')]]):format(
-            shell_quote_pwsh(path)
-          )
-        or ([[Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile(%s, 'OnlyErrorDialogs', 'SendToRecycleBin')]]):format(
-          shell_quote_pwsh(path)
-        )
-      vim.system(
-        { "powershell", "-NoProfile", "-NonInteractive", "-Command", cmd },
-        { text = true },
-        vim.schedule_wrap(function(out)
-          if out.code == 0 then
-            cb(true)
-          else
-            cb(false, (out.stderr and vim.trim(out.stderr) ~= "" and vim.trim(out.stderr)) or "failed to recycle")
-          end
-        end)
-      )
+      recycle_async({ path }, function(errors)
+        cb(errors[path] == nil, errors[path])
+      end)
       return
     end
 
@@ -277,15 +299,36 @@ local function run_sequence(items, step, done)
   next_item()
 end
 
+---Delete every path (to the trash when configured).
+---@param done fun(deleted: string[], errors: string[])
+local function delete_paths_async(paths, done)
+  local errors = {}
+  local function finish()
+    local deleted = vim.tbl_filter(function(p)
+      return vim.uv.fs_lstat(p) == nil
+    end, paths)
+    done(deleted, errors)
+  end
+  if cfg.get().delete_to_trash ~= false and fn.has("win32") == 1 then
+    recycle_async(paths, function(failed)
+      errors = vim.tbl_values(failed)
+      finish()
+    end)
+    return
+  end
+  run_sequence(paths, delete_path_async, function(failed)
+    errors = failed
+    finish()
+  end)
+end
+
 ---Undo entry that sends `paths` (created or copied items) to the trash.
 local function push_trash_undo(label, paths)
   undo.push({
     label = label .. " (undo moves it to the trash)",
     revert = function(done)
       fileops.close_buffers(paths)
-      run_sequence(paths, function(p, cb)
-        delete_path_async(p, cb)
-      end, function(errors)
+      delete_paths_async(paths, function(_, errors)
         done(#errors == 0, table.concat(errors, "\n"))
       end)
     end,
@@ -318,8 +361,8 @@ A._ops = {
   copy = function(...)
     return copy_path_async(...)
   end,
-  delete = function(...)
-    return delete_path_async(...)
+  delete_all = function(...)
+    return delete_paths_async(...)
   end,
   rename = function(...)
     return rename_path(...)
@@ -345,7 +388,8 @@ local function move_paths(paths, dest_dir)
     return false, "destination is not a directory: " .. dest_dir
   end
 
-  local moved = {}
+  -- Everything is checked before anything moves.
+  local jobs, taken = {}, {}
   for _, src in ipairs(paths) do
     local dest = tree.join(dest_dir, fn.fnamemodify(src, ":t"))
     if dest == src then
@@ -357,19 +401,33 @@ local function move_paths(paths, dest_dir)
     if vim.uv.fs_stat(dest) then
       return false, "destination already exists: " .. dest
     end
-    local ok, err = rename_path(src, dest)
-    if not ok then
-      return false, err
+    if taken[dest] then
+      return false, "two of the items are named " .. fn.fnamemodify(src, ":t")
     end
-    moved[#moved + 1] = { old = src, new = dest }
+    taken[dest] = true
+    jobs[#jobs + 1] = { old = src, new = dest }
   end
 
+  local moved, failure = {}, nil
+  for _, job in ipairs(jobs) do
+    local ok, err = rename_path(job.old, job.new)
+    if not ok then
+      failure = err
+      break
+    end
+    moved[#moved + 1] = job
+  end
+
+  -- Also after a failure: what did move can be moved back.
   if #moved > 0 then
     push_rename_undo(
       #moved == 1 and ("move " .. rel_to_root(moved[1].old) .. " → " .. rel_to_root(moved[1].new))
         or ("move " .. #moved .. " items"),
       moved
     )
+  end
+  if failure then
+    return false, #moved > 0 and ("%s (%d of %d moved)"):format(failure, #moved, #jobs) or failure
   end
   return true, moved
 end
@@ -464,7 +522,7 @@ function A.open_or_toggle()
     return
   end
   if item.is_dir then
-    S.open_dirs[item.path] = not S.open_dirs[item.path] or nil
+    tree.set_open(item, not item.is_open)
     render.render()
   else
     open_in(item.path, "edit")
@@ -486,8 +544,8 @@ function A.close_dir()
   if not item then
     return
   end
-  if item.is_dir and S.open_dirs[item.path] then
-    S.open_dirs[item.path] = nil
+  if item.is_dir and item.is_open then
+    tree.set_open(item, false)
     render.render()
     return
   end
@@ -495,16 +553,23 @@ function A.close_dir()
   if par == S.root then
     return
   end
-  S.open_dirs[par] = nil
+  local parent_item = { path = par }
+  for _, it in ipairs(S.items) do
+    if it.is_dir and it.path == par then
+      parent_item = it
+    end
+  end
+  -- The row stays where it is, also when a compact one ("src/main/java")
+  -- closes to its first folder, so the cursor does too.
+  A.jump_to(par)
+  tree.set_open(parent_item, false)
   render.render()
-  vim.schedule(function()
-    A.jump_to(par)
-  end)
 end
 
 function A.go_up()
   local up = tree.parent(S.root)
   if up == S.root then
+    vim.notify("[explorer] already at the top: " .. S.root, vim.log.levels.INFO)
     return
   end
   local old = S.root
@@ -517,6 +582,81 @@ function A.go_up()
   vim.schedule(function()
     A.jump_to(old)
   end)
+end
+
+---The folder a row stands for: itself, or the one a file is in.
+local function folder_of(item)
+  if not item then
+    return S.root
+  end
+  return item.is_dir and item.path or tree.parent(item.path)
+end
+
+---Make the folder under the cursor the root (`-` goes back up).
+function A.root_here()
+  local item = A.current_item()
+  local dir = folder_of(item)
+  if dir == S.root then
+    return
+  end
+  local keep = item and not item.is_dir and item.path or nil
+  require("custom.explorer").switch_root(dir, { keep_open_dirs = true })
+  S._reveal_target = keep
+  render.render()
+  git.fetch()
+end
+
+function A.open_external()
+  local item = A.current_item()
+  if not item then
+    return
+  end
+  local _, err = vim.ui.open(item.path)
+  if err then
+    vim.notify("[explorer] " .. err, vim.log.levels.ERROR)
+  end
+end
+
+---Show the item, selected where the system can, in its file manager.
+function A.show_in_files()
+  local item = A.current_item()
+  local path = item and item.path or S.root
+  if fn.has("win32") == 1 then
+    -- One argument, backslashes, and an exit code that says nothing.
+    vim.system({ "explorer.exe", "/select," .. path:gsub("/", "\\") }, { detach = true })
+  elseif fn.has("mac") == 1 then
+    vim.system({ "open", "-R", path }, { detach = true })
+  else
+    vim.ui.open(tree.parent(path))
+  end
+end
+
+---Put focus in an editor window, for a picker that opens files from there.
+local function leave_for_editor()
+  local win = target_win()
+  if win then
+    api.nvim_set_current_win(win)
+  end
+end
+
+function A.grep_folder()
+  local dir = folder_of(A.current_item())
+  local ok, builtin = pcall(function()
+    require("custom.loader").load("plugins.telescope", { trigger = "explorer" })
+    return require("telescope.builtin")
+  end)
+  if not ok then
+    vim.notify("[explorer] searching a folder needs telescope.nvim", vim.log.levels.WARN)
+    return
+  end
+  leave_for_editor()
+  builtin.live_grep({ search_dirs = { dir }, prompt_title = "Search in " .. (rel_to_root(dir) ~= "" and rel_to_root(dir) or fn.fnamemodify(dir, ":t")) })
+end
+
+function A.terminal_here()
+  local dir = folder_of(A.current_item())
+  leave_for_editor()
+  require("custom.terminal_manager").open_at(dir)
 end
 
 function A.collapse_all()
@@ -641,6 +781,8 @@ function A.add()
       vim.notify("[explorer] already exists: " .. name, vim.log.levels.ERROR)
       return
     end
+    local created = { { path = name, is_dir = is_dir } }
+    fileops.will_create(created)
     if is_dir then
       if fn.mkdir(name, "p") == 0 then
         vim.notify("[explorer] failed to create directory: " .. name, vim.log.levels.ERROR)
@@ -655,6 +797,7 @@ function A.add()
       end
       f:close()
     end
+    fileops.did_create(created)
     push_trash_undo("create " .. rel_to_root(name), { name })
     A.refresh()
     vim.schedule(function()
@@ -705,34 +848,22 @@ function A.delete()
       )
     end
 
-    local pending = #paths
-    local errors = {}
-    local deleted = {}
-    local function check_done()
-      pending = pending - 1
-      if pending == 0 then
-        if #errors > 0 then
-          vim.notify("[explorer] errors during deletion:\n" .. table.concat(errors, "\n"), vim.log.levels.ERROR)
-        end
-        if #deleted > 0 then
-          fileops.did_delete(deleted)
-        end
-        marks.clear()
-        A.refresh()
-      end
-    end
-
+    local was_dir = {}
     for _, p in ipairs(paths) do
-      local was_dir = fn.isdirectory(p) == 1
-      delete_path_async(p, function(ok, err)
-        if ok then
-          deleted[#deleted + 1] = { path = p, is_dir = was_dir }
-        else
-          errors[#errors + 1] = tostring(err or ("failed to delete " .. p))
-        end
-        check_done()
-      end)
+      was_dir[p] = fn.isdirectory(p) == 1
     end
+    delete_paths_async(paths, function(deleted, errors)
+      if #errors > 0 then
+        vim.notify("[explorer] errors during deletion:\n" .. table.concat(errors, "\n"), vim.log.levels.ERROR)
+      end
+      if #deleted > 0 then
+        fileops.did_delete(vim.tbl_map(function(p)
+          return { path = p, is_dir = was_dir[p] }
+        end, deleted))
+      end
+      marks.clear()
+      A.refresh()
+    end)
   end)
 end
 
@@ -804,6 +935,7 @@ function A.move()
       local ok, result = move_paths(paths, dest_dir)
       if not ok then
         vim.notify("[explorer] " .. tostring(result), vim.log.levels.ERROR)
+        A.refresh()
         return
       end
       marks.clear()
@@ -892,6 +1024,84 @@ function A.copy()
       end
     end)
   end
+end
+
+-- ── File clipboard ────────────────────────────────────────────────────────
+
+local function pick_up(mode)
+  local paths = selected_paths(marks.selection(A.current_item()))
+  if #paths == 0 then
+    return
+  end
+  clipboard.set(mode, paths)
+  marks.clear()
+  local what = #paths == 1 and fn.fnamemodify(paths[1], ":t") or (#paths .. " items")
+  local key = require("custom.explorer.win").keys_for("clip_paste")[1]
+  vim.notify(("[explorer] %s %s%s"):format(mode, what, key and (" · " .. key .. " pastes") or ""), vim.log.levels.INFO)
+end
+
+function A.clip_cut()
+  pick_up("cut")
+end
+
+function A.clip_copy()
+  pick_up("copy")
+end
+
+---Paste into the folder under the cursor (a file's row: the folder it is in).
+function A.clip_paste()
+  local held = clipboard.get()
+  if not held then
+    vim.notify("[explorer] nothing to paste", vim.log.levels.INFO)
+    return
+  end
+  local dir = folder_of(A.current_item())
+
+  local function show(path)
+    A.refresh()
+    if path then
+      vim.schedule(function()
+        require("custom.explorer").reveal(path)
+      end)
+    end
+  end
+
+  if held.mode == "cut" then
+    local ok, result = move_paths(held.paths, dir)
+    if not ok then
+      vim.notify("[explorer] " .. tostring(result), vim.log.levels.ERROR)
+      show()
+      return
+    end
+    clipboard.clear()
+    show(result[#result] and result[#result].new)
+    return
+  end
+
+  local jobs, taken = {}, {}
+  for _, src in ipairs(held.paths) do
+    local is_dir = fn.isdirectory(src) == 1
+    local dest = clipboard.free_path(dir, fn.fnamemodify(src, ":t"), is_dir, taken)
+    taken[dest] = true
+    jobs[#jobs + 1] = { src = src, dest = dest }
+  end
+  local copied = {}
+  run_sequence(jobs, function(job, cb)
+    copy_path_async(job.src, job.dest, function(ok, err)
+      if ok then
+        copied[#copied + 1] = job.dest
+      end
+      cb(ok, err)
+    end)
+  end, function(errors)
+    if #errors > 0 then
+      vim.notify("[explorer] paste errors:\n" .. table.concat(errors, "\n"), vim.log.levels.ERROR)
+    end
+    if #copied > 0 then
+      push_trash_undo("paste " .. (#copied == 1 and rel_to_root(copied[1]) or (#copied .. " items")), copied)
+    end
+    show(copied[#copied])
+  end)
 end
 
 function A.toggle_mark()

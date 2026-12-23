@@ -356,7 +356,7 @@ function M.parse_hover_markdown(raw_md)
       local label = line:match("%[([^%]]+)%]")
       local furi = line:match("%((file://[^%s%)>]+)%)")
       if furi then
-        local fname = vim.uri_to_fname(furi:gsub("#%d+$", ""))
+        local fname = vim.uri.to_fname(furi:gsub("#%d+$", ""))
         local line_no = furi:match("#(%d+)$")
         local rel = vim.fn.fnamemodify(fname, ":.")
         file_loc = (rel ~= "" and rel or label or fname) .. (line_no and (":" .. line_no) or "")
@@ -592,7 +592,7 @@ local function resolve_definition_source(client, bufnr, def_params, target_name,
     end
 
     if vim.startswith(uri, "file://") then
-      local fname = vim.uri_to_fname(uri)
+      local fname = vim.uri.to_fname(uri)
       local rel = vim.fn.fnamemodify(fname, ":.")
       local file_loc = (rel ~= "" and rel or fname) .. (line_no and (":" .. line_no) or "")
       local ok_read, flines = pcall(vim.fn.readfile, fname)

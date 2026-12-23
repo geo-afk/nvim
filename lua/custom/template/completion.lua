@@ -69,7 +69,7 @@ function Source:get_completions(ctx, resolve)
   end
 
   local params = {
-    textDocument = { uri = vim.uri_from_bufnr(html_buf) },
+    textDocument = { uri = vim.uri.from_buf(html_buf) },
     position = { line = html_row, character = html_col },
     context = { triggerKind = 1 },
   }

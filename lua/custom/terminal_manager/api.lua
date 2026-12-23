@@ -102,26 +102,35 @@ function M.toggle_mode()
   end
 end
 
+---Create a terminal and show it in the panel.
+---@param n string?
+---@param profile table?
+local function create(n, profile)
+  local id = state.next_id
+  state.next_id = state.next_id + 1
+  n = (n and n ~= "") and n or ((profile and profile.name) or ("terminal " .. id))
+  local entry = { id = id, name = n, buf = nil, profile = profile or profiles.default_profile() }
+  table.insert(state.terminals, entry)
+  if not require("custom.terminal_manager.terminal").show(entry, "panel") then
+    table.remove(state.terminals)
+    if state.next_id == id + 1 then
+      state.next_id = id
+    end
+  end
+end
+
+---A terminal of the default profile, started in `dir` and named after it.
+---@param dir string
+function M.open_at(dir)
+  create(vim.fs.basename(dir), vim.tbl_extend("force", profiles.default_profile() or {}, { cwd = dir }))
+end
+
 function M.new_term(name, prof_name)
   local cfg = require("custom.terminal_manager").config
   local profs = cfg.profiles
   if #profs == 0 then
     vim.notify("TermManager: no profiles configured", vim.log.levels.WARN)
     return
-  end
-
-  local function create(n, profile)
-    local id = state.next_id
-    state.next_id = state.next_id + 1
-    n = (n and n ~= "") and n or ((profile and profile.name) or ("terminal " .. id))
-    local entry = { id = id, name = n, buf = nil, profile = profile or profiles.default_profile() }
-    table.insert(state.terminals, entry)
-    if not require("custom.terminal_manager.terminal").show(entry, "panel") then
-      table.remove(state.terminals)
-      if state.next_id == id + 1 then
-        state.next_id = id
-      end
-    end
   end
 
   local function prompt_name(profile)

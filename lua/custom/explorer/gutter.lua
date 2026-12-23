@@ -10,6 +10,8 @@
 --                 see diagnostics.lua)
 --   diff stat     +added -removed (files with changes)
 --   git           status glyph (folders show their highest child status)
+--   size / age    while sorting by size or modified
+--   clipboard     cut or copied, waiting to be pasted
 --   mark          ● when marked
 --
 -- git.lua, marks.lua and diagnostics.lua only update their data in S and
@@ -22,6 +24,27 @@ local M = {}
 
 local NS = api.nvim_create_namespace("explorer_gutter")
 M.NS = NS
+
+---"812B", "3.4K", "12M": a size in at most five cells.
+local function short_size(bytes)
+  local units, i = { "B", "K", "M", "G", "T" }, 1
+  while bytes >= 1024 and i < #units do
+    bytes, i = bytes / 1024, i + 1
+  end
+  return ((i > 1 and bytes < 10) and "%.1f%s" or "%d%s"):format(i > 1 and bytes < 10 and bytes or math.floor(bytes), units[i])
+end
+
+---"now", "5m", "3h", "2d", "4mo", "1y".
+local function short_age(seconds)
+  if seconds < 60 then
+    return "now"
+  end
+  for _, unit in ipairs({ { 31536000, "y" }, { 2592000, "mo" }, { 86400, "d" }, { 3600, "h" }, { 60, "m" } }) do
+    if seconds >= unit[1] then
+      return math.floor(seconds / unit[1]) .. unit[2]
+    end
+  end
+end
 
 function M.paint()
   local buf = S.buf
@@ -39,6 +62,10 @@ function M.paint()
   local diag_dir = S.diag_dir or {}
   local marks = S.marks or {}
   local set = require("ui.render").set_extmark
+
+  local clipboard = require("custom.explorer.clipboard")
+  local sort = require("custom.explorer.tree").sort_mode()
+  local now = os.time()
 
   for i, item in ipairs(S.items) do
     local path = item.path
@@ -69,6 +96,18 @@ function M.paint()
     end
     if ch then
       add(git.glyph(ch), git.SIGN_HL[ch] or "Comment")
+    end
+
+    -- What the tree is sorted by, when a name does not say it.
+    if sort == "size" and item.size then
+      add(short_size(item.size), "ExplorerHiddenCount")
+    elseif sort == "modified" and item.mtime and item.mtime > 0 then
+      add(short_age(now - item.mtime), "ExplorerHiddenCount")
+    end
+
+    local held = clipboard.mode_of(path)
+    if held then
+      add(clipboard.GLYPH[held], "ExplorerMark")
     end
 
     if marks[path] then

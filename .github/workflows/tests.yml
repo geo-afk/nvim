@@ -1,0 +1,43 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      # The checkout is the config: stdpath("config") is <workspace>/nvim.
+      XDG_CONFIG_HOME: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: nvim
+      - name: Install Neovim
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download stable --repo neovim/neovim --pattern nvim-win64.zip --dir $env:RUNNER_TEMP
+          Expand-Archive "$env:RUNNER_TEMP/nvim-win64.zip" "$env:RUNNER_TEMP/nvim"
+          "$env:RUNNER_TEMP/nvim/nvim-win64/bin" | Out-File $env:GITHUB_PATH -Append -Encoding utf8
+      - name: Run the suites
+        shell: pwsh
+        working-directory: nvim
+        env:
+          # Shared runners are slow: widen the drawing and ranking budgets.
+          NVIM_TEST_BUDGET_FACTOR: "10"
+        run: |
+          nvim --version
+          # These need installed plugins or a compiled Java parser.
+          ./tests/run.ps1 -Skip autoclose_quote_check, autoclose_spec, java_config_spec
