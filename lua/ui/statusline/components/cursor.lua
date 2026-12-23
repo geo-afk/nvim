@@ -119,34 +119,6 @@ end
 -- Public
 -- ---------------------------------------------------------------------------
 
-function M.render(winid, width)
-  local win_width = width or vim.api.nvim_win_get_width(winid)
-
-  -- Cursor info from the window (not necessarily current window in inactive)
-  local cursor = vim.api.nvim_win_get_cursor(winid)
-  local line = cursor[1]
-  local col = cursor[2] + 1 -- 1-based
-  local bufnr = vim.api.nvim_win_get_buf(winid)
-  local total = vim.api.nvim_buf_line_count(bufnr)
-  local pct = total > 0 and math.floor((line / total) * 100) or 0
-
-  local pos_str = hl("StatusLineCursor") .. string.format(" %d:%d ", line, col) .. hl("StatusLine")
-
-  if win_width < 50 then
-    return pos_str
-  end
-
-  local progress_str = hl("StatusLineProgress") .. pct_label(pct) .. hl("StatusLine")
-
-  if win_width < 80 then
-    return utils.join({ pos_str, progress_str }, " ")
-  end
-
-  local bar_str = progress_bar(pct)
-
-  return utils.join({ pos_str, progress_str, bar_str }, " ")
-end
-
 function M.variants(ctx)
   local winid = ctx.winid
   local cursor = vim.api.nvim_win_get_cursor(winid)

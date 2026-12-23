@@ -7,22 +7,7 @@ M.LEVELS = {
   AAA = 7.0,
 }
 
-local function parse_hex(hex)
-  if type(hex) == "number" then
-    local r = math.floor(hex / 65536) % 256
-    local g = math.floor(hex / 256) % 256
-    local b = hex % 256
-    return r, g, b
-  end
-  if type(hex) ~= "string" then
-    return nil
-  end
-  local clean = hex:gsub("^#", "")
-  if #clean ~= 6 then
-    return nil
-  end
-  return tonumber(clean:sub(1, 2), 16), tonumber(clean:sub(3, 4), 16), tonumber(clean:sub(5, 6), 16)
-end
+local parse_hex = require("ui.theme.color").rgb
 
 local function channel_lum(c)
   c = c / 255

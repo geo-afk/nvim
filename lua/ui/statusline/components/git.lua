@@ -154,41 +154,6 @@ function M.update(cwd)
   end
 end
 
-function M.render(winid, width)
-  local win_width = width or vim.api.nvim_win_get_width(winid)
-
-  local cwd = vim.fn.getcwd()
-  local entry = M.cache[cwd]
-
-  if not entry then
-    refresh(cwd)
-    return ""
-  end
-  if not entry.branch then
-    return ""
-  end
-
-  local branch_icon = win_width > 60 and "  " or ""
-  local branch_str = hl("StatusLineGitBranch") .. branch_icon .. entry.branch .. " " .. hl("StatusLine")
-
-  if win_width < 85 then
-    return branch_str
-  end
-
-  local parts = { branch_str }
-  if entry.added > 0 then
-    parts[#parts + 1] = hl("StatusLineGitAdd") .. "  " .. entry.added .. " " .. hl("StatusLine")
-  end
-  if entry.modified > 0 then
-    parts[#parts + 1] = hl("StatusLineGitMod") .. " 󰦒 " .. entry.modified .. " " .. hl("StatusLine")
-  end
-  if entry.removed > 0 then
-    parts[#parts + 1] = hl("StatusLineGitDel") .. "  " .. entry.removed .. " " .. hl("StatusLine")
-  end
-
-  return utils.join(parts, " ")
-end
-
 local function diff_parts(entry)
   local parts = {}
   if entry.added > 0 then

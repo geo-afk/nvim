@@ -460,7 +460,7 @@ end
 
 --- Open a picker.
 ---
---- opts: { title, name, empty, on_select, actions } where `actions` maps a key
+--- opts: { title, name, empty, on_select, actions, width, at } where `actions` maps a key
 --- to a function receiving (item, index). The panel closes before a selection
 --- runs, because almost every selection moves the cursor somewhere else and a
 --- panel left open over the destination is just in the way.
@@ -471,7 +471,7 @@ end
 --- reads as an instruction.
 function M.open(items, opts)
   opts = opts or {}
-  local width = math.floor(geometry.screen().width * 0.7)
+  local width = opts.width or math.floor(geometry.screen().width * 0.7)
 
   if opts.filter then return M.open_filtered(items, opts, width) end
 
@@ -545,6 +545,7 @@ function M.open(items, opts)
     name = opts.name,
     title = opts.title,
     layer = opts.layer,
+    at = opts.at,
     filetype = 'qolpicker',
     footer = M.footer(opts, nil, searchable),
     -- An empty list's one line is a sentence, not a choice: drawn as the

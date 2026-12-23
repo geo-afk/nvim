@@ -160,6 +160,16 @@ function M.resolve(opts)
   return vim.tbl_deep_extend("force", M.defaults, opts or {})
 end
 
+---Whether to draw Nerd Font icons: what setup() was told, else what the
+---editor says (`vim.g.have_nerd_font`).
+---@return boolean
+function M.use_nerd_font()
+  if M.nerd_font ~= nil then
+    return M.nerd_font == true
+  end
+  return vim.g.have_nerd_font == true or vim.g.have_nerd_font == 1
+end
+
 ---Flatten a resolved config into the shape ui.lua reads at runtime.
 ---
 ---This is the ONLY place where the user-facing key names and the runtime key
@@ -168,6 +178,7 @@ end
 ---@param cfg CmdlineConfig
 ---@return table
 function M.to_ui_config(cfg)
+  M.nerd_font = cfg.nerd_font
   return {
     width_ratio = cfg.ui.width_ratio,
     max_width = cfg.ui.max_width,

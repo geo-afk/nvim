@@ -19,16 +19,16 @@ local function open_info_float()
     "  Press q to close.",
   })
 
-  local lines = vim.o.lines
-  local cols = vim.o.columns
+  local geometry = require("ui.geometry")
   local H, W = 8, 48
+  local placed = geometry.center_in(geometry.rect(0, 0, W, H), geometry.screen())
 
   local win = vim.api.nvim_open_win(buf, true, {
     relative = "editor",
     width = W,
     height = H,
-    row = math.floor((lines - H) / 2),
-    col = math.floor((cols - W) / 2),
+    row = placed.row,
+    col = placed.col,
     border = "rounded",
     title = " Nvim 0.12 Status ",
     title_pos = "center",

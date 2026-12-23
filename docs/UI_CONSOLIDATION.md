@@ -28,7 +28,7 @@ lua/ui/
   highlights theme/            Ui* groups, taken from the colourscheme
   float terminal place         managed floats, float terminals, splits
   messages showcase            was config/ui, config/ui_showcase
-  statusline/ tabline/ cmdline/ menu/
+  statusline/ tabline/ cmdline/ menu.lua
 ```
 
 ## Tasks
@@ -41,3 +41,16 @@ lua/ui/
 5. Merge debounce, JDK discovery and Mason paths.
 6. Add `tests/ui_spec.lua`; run everything again and compare with the baseline.
 7. Update the README.
+
+## Second pass: duplicates inside `lua/ui`
+
+| Job | The one place for it |
+|---|---|
+| Measuring and cutting text | `text.lua` |
+| Placing a float | `geometry.lua` |
+| Choosing from a list, the right-click menu included | `picker.lua` |
+| Fuzzy matching | `fuzzy.lua` (the command line adds a bonus for prefixes) |
+| What kind of project this is | `project.lua` |
+| Reading and mixing colours | `theme/color.lua`; roles in `theme/vocab.lua`; languages in `theme/accents.lua` |
+
+`annotate.lua`, `viewport.lua` and `results_panel.lua` are not used by anything yet.

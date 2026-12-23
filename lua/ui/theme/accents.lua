@@ -1,4 +1,5 @@
-local ACCENT_COLORS = {
+--- The colour of a language, by filetype, and of a kind of project.
+return {
   lua = "#89b4fa",
   rust = "#f38ba8",
   go = "#94e2d5",
@@ -12,8 +13,8 @@ local ACCENT_COLORS = {
   scss = "#f38ba8",
   json = "#a6e3a1",
   markdown = "#cba6f7",
+  web = "#cba6f7",
+  c_cpp = "#a6e3a1",
   generic = "#74c7ec",
   none = "#6c7086",
 }
-
-return ACCENT_COLORS

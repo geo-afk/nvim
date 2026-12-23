@@ -147,7 +147,7 @@ Inside Neovim:
     │   ├── window, picker, prompt …   ← toolkit
     │   ├── theme/ highlights.lua      ← Ui* groups, from the colourscheme
     │   ├── messages.lua               ← notifications and message routing
-    │   ├── cmdline/ statusline/ tabline/ menu/
+    │   ├── cmdline/ statusline/ tabline/ menu.lua
     │   └── float.lua terminal.lua     ← floating windows and terminals
     └── utils/
 ```

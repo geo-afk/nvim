@@ -382,6 +382,17 @@ local function size_for(rendered, opts, bounds)
     math.min(height, bounds.height - 4))
 end
 
+--- Where a panel sized to its content goes: with its corner at `opts.at`
+--- ({ row, col }, as a menu opens at the pointer) and moved to stay on the
+--- screen, or against the edges `opts.anchor` names, or in the middle.
+local function fitted(rendered, opts, bounds)
+  local box = size_for(rendered, opts, bounds)
+  if not opts.at then return geometry.anchor(box, bounds, opts.anchor or geometry.NONE) end
+  -- The border is drawn outside the box, so it is counted here.
+  local outer = geometry.clamp(geometry.rect(opts.at.col, opts.at.row, box.width + 2, box.height + 2), bounds)
+  return geometry.rect(outer.col, outer.row, box.width, box.height)
+end
+
 --- The window a jump out of a panel should land in: the first one that is
 --- not floating and can be given a buffer.
 ---
@@ -498,7 +509,7 @@ function M.panel(rows, opts)
   -- whatever it holds.
   local placed = opts.rect
     and geometry.clamp(opts.rect, bounds)
-    or geometry.anchor(size_for(rendered, opts, bounds), bounds, opts.anchor or geometry.NONE)
+    or fitted(rendered, opts, bounds)
 
   local buffer = M.scratch(opts.name, opts.filetype)
   M.paint(buffer, rendered)
@@ -565,9 +576,7 @@ function M.update(handle, rows, opts)
     local bounds = geometry.screen()
     local settled = (handle.opts or {}).rect
     local placed = settled and geometry.clamp(settled, bounds)
-      or geometry.clamp(
-        geometry.anchor(size_for(rendered, handle.opts or {}, bounds), bounds,
-          (handle.opts or {}).anchor or geometry.NONE), bounds)
+      or geometry.clamp(fitted(rendered, handle.opts or {}, bounds), bounds)
 
     -- The title first and on its own, because the placement may be animated
     -- from here: a title set in the same call as the first frame of a slide

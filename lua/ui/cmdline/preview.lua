@@ -208,16 +208,15 @@ end
 
 ---Clear all preview marks from the buffer visible in `win`.
 ---@param win integer|nil
+---@return integer|nil buf  that buffer, when there is one
 function M.clear(win)
   if type(win) ~= "number" or not vim.api.nvim_win_is_valid(win) then
     return
   end
   local buf = vim.api.nvim_win_get_buf(win)
-  if not vim.api.nvim_buf_is_valid(buf) then
-    return
-  end
   vim.api.nvim_buf_clear_namespace(buf, NS_MATCH, 0, -1)
   vim.api.nvim_buf_clear_namespace(buf, NS_REPLACE, 0, -1)
+  return buf
 end
 
 ---Update the live preview for `input` in the buffer shown by `win`.
@@ -227,17 +226,10 @@ function M.update(input, win)
   if type(input) ~= "string" then
     return
   end
-  if type(win) ~= "number" or not vim.api.nvim_win_is_valid(win) then
+  local buf = M.clear(win)
+  if not buf then
     return
   end
-
-  local buf = vim.api.nvim_win_get_buf(win)
-  if not vim.api.nvim_buf_is_valid(buf) then
-    return
-  end
-
-  vim.api.nvim_buf_clear_namespace(buf, NS_MATCH, 0, -1)
-  vim.api.nvim_buf_clear_namespace(buf, NS_REPLACE, 0, -1)
 
   local subst = parse.parse_substitute(input)
   if subst then

@@ -175,7 +175,6 @@ local function setup_autocmds()
   vim.api.nvim_create_autocmd({ "BufWritePost", "BufReadPost" }, {
     group = group,
     callback = function(args)
-      require("ui.statusline.components.file").invalidate(args.buf)
       builder.mark_dirty("file")
       git_comp.update(vim.fn.getcwd())
       -- git callback calls schedule_redraw when async fetch completes
@@ -187,7 +186,6 @@ local function setup_autocmds()
     group = group,
     callback = function(args)
       require("ui.statusline.highlights").setup(opts_ref, args.buf)
-      require("ui.statusline.components.file").invalidate(args.buf)
       builder.mark_dirty("file")
       builder.mark_dirty_all()
       pulse_redraw()
@@ -208,7 +206,6 @@ local function setup_autocmds()
     group = group,
     pattern = "fileencoding,fileformat",
     callback = function(args)
-      require("ui.statusline.components.file").invalidate(args.buf)
       builder.mark_dirty("file")
       schedule_redraw()
     end,
@@ -228,7 +225,6 @@ local function setup_autocmds()
   vim.api.nvim_create_autocmd("VimResized", {
     group = group,
     callback = function()
-      require("ui.statusline.components.file").invalidate_all()
       builder.mark_dirty_all()
       schedule_redraw()
     end,

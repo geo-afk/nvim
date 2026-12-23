@@ -180,7 +180,13 @@ loader.register({
       pack_manager.setup()
     end,
   },
-  { mod = "ui.menu", idle = true },
+  {
+    mod = "ui.menu",
+    idle = true,
+    config = function(menu)
+      menu.setup()
+    end,
+  },
 
   -- Project/Git, Explorer, Terminal.
   {

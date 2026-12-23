@@ -71,14 +71,11 @@ function M.create_terminal(cmd, opts)
   local config = vim.tbl_extend("force", config, opts)
   local title = opts.title or (type(cmd) == "string" and cmd) or "Terminal"
 
-  local cols = vim.o.columns
-  local rows = vim.o.lines - vim.o.cmdheight - 1
-
   local float_id, buf, win = floating.open({
     title = title,
     title_pos = config.title_pos,
-    width = math.floor(cols * config.width_ratio),
-    height = math.floor(rows * config.height_ratio),
+    width = config.width_ratio,
+    height = config.height_ratio,
     border = config.border,
     zindex = config.zindex,
     position = "center",

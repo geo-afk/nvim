@@ -1,8 +1,7 @@
----@diagnostic disable: missing-parameter
--- popupmenu.lua
-local Menu = require("ui.menu.menu") -- your Menu class file
+-- ui/menu.lua
+-- The right-click menu: what can be done here, as a picker.
 
-local PopupMenu = {}
+local M = {}
 
 -- Detect available context actions (LSP + URL + editing + git)
 local function get_context_items()
@@ -87,11 +86,6 @@ local function get_context_items()
   table.insert(items, "Back")
 
   return items
-end
-
--- Format each item
-local function format_item(item)
-  return "• " .. item
 end
 
 -- Helper function to open URLs
@@ -237,33 +231,50 @@ local function perform_action(item)
   end
 end
 
--- Show the floating right-click menu
-function PopupMenu.show()
-  local keymaps = {
-    ["<CR>"] = { desc = "Select", fn = perform_action, close = true },
-    q = { desc = "Close", fn = function() end, close = true },
-  }
+-- Show the menu where the pointer is, or at the cursor in a terminal
+function M.show()
+  local origin = vim.api.nvim_get_current_win()
+  local rows = vim.tbl_map(function(name)
+    return { label = name }
+  end, get_context_items())
 
-  local opts = {
-    legend = { include = true, style = "horizontal" },
-    resize = { horizontal = true, vertical = true },
-    position = vim.fn.has("gui_running") == 1 and "mouse" or "cursor",
-    win_opts = {
-      title = "Right-Click Menu",
-      border = "rounded",
-      style = "minimal",
-    },
-  }
+  local at
+  if vim.fn.has("gui_running") == 1 then
+    local mouse = vim.fn.getmousepos()
+    at = { row = mouse.screenrow - 1, col = mouse.screencol }
+  else
+    local pos = vim.fn.screenpos(origin, vim.fn.line("."), vim.fn.col("."))
+    at = { row = pos.row, col = pos.col }
+  end
 
-  local menu = Menu:new(get_context_items, format_item, keymaps, opts)
-  menu()
+  local handle = require("ui.picker").open(rows, {
+    name = "ContextMenu",
+    title = " menu ",
+    width = 32,
+    at = at,
+    on_select = function(item)
+      -- Everything on the menu acts on the window it was opened from.
+      if vim.api.nvim_win_is_valid(origin) then
+        vim.api.nvim_set_current_win(origin)
+      end
+      perform_action(item.label)
+    end,
+  })
+
+  -- Clicking elsewhere dismisses it, as a menu does.
+  vim.api.nvim_create_autocmd("WinLeave", {
+    buffer = handle.buffer,
+    once = true,
+    callback = function()
+      require("ui.window").close(handle.window)
+    end,
+  })
+  return handle
 end
 
--- Bind right-click to open our floating menu
-function PopupMenu.setup()
-  vim.keymap.set("n", "<RightMouse>", function()
-    PopupMenu.show()
-  end, { desc = "Show floating right-click menu" })
+-- Bind right-click to open the menu
+function M.setup()
+  vim.keymap.set("n", "<RightMouse>", M.show, { desc = "Show floating right-click menu" })
 end
 
-return PopupMenu
+return M
