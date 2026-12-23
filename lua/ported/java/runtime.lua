@@ -97,8 +97,9 @@ end
 --- @param home string
 --- @return string|nil
 function M.mise_version(home)
-  local installs = vim.uv.fs_realpath(M.mise_installs()) or M.mise_installs()
-  local real = vim.uv.fs_realpath(home) or home
+  -- Normalized: Windows answers with backslashes, which match nothing below.
+  local installs = vim.fs.normalize(vim.uv.fs_realpath(M.mise_installs()) or M.mise_installs())
+  local real = vim.fs.normalize(vim.uv.fs_realpath(home) or home)
   if real:sub(1, #installs + 1) ~= installs .. "/" then return nil end
   return real:sub(#installs + 2):match("^[^/]+")
 end

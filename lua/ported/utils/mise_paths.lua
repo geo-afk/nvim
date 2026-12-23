@@ -11,13 +11,15 @@ local M = {}
 local function set(value) return type(value) == "string" and value ~= "" end
 
 --- Where mise keeps what it installs: `$MISE_DATA_DIR`, else XDG's data
---- directory, else `~/.local/share`, then `mise`.
+--- directory, else `%LOCALAPPDATA%` on Windows or `~/.local/share`, then `mise`.
 --- @param env table<string, string?>  the environment (vim.env, or a spec's)
 --- @param home string
 --- @return string
 function M.data_dir(env, home)
   if set(env.MISE_DATA_DIR) then return env.MISE_DATA_DIR end
-  local xdg = set(env.XDG_DATA_HOME) and env.XDG_DATA_HOME or (home .. "/.local/share")
+  local xdg = set(env.XDG_DATA_HOME) and env.XDG_DATA_HOME
+    or set(env.LOCALAPPDATA) and env.LOCALAPPDATA
+    or (home .. "/.local/share")
   return xdg .. "/mise"
 end
 

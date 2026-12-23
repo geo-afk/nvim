@@ -73,9 +73,9 @@
       "rev": "16e90478a11089d62171b5384f1ecd07416ce2cc",
       "src": "https://github.com/Issafalcon/neotest-dotnet"
     },
-    "neotest-go": {
-      "rev": "59b50505053f9c45a9febb79e11a56206c3e3901",
-      "src": "https://github.com/nvim-neotest/neotest-go"
+    "neotest-golang": {
+      "rev": "328186b65409afc85412295e7583537d75003ece",
+      "src": "https://github.com/fredrikaverpil/neotest-golang"
     },
     "neotest-jest": {
       "rev": "0e7979d51301dfae5ef839d771bd28cf593fde3f",

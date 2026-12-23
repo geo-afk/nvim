@@ -14,7 +14,7 @@ vim.pack.add({
   { src = "https://github.com/nvim-neotest/neotest-python" },
   { src = "https://github.com/nvim-neotest/neotest-jest" },
   { src = "https://github.com/rouge8/neotest-rust" },
-  { src = "https://github.com/nvim-neotest/neotest-go" },
+  { src = "https://github.com/fredrikaverpil/neotest-golang" },
   { src = "https://github.com/Issafalcon/neotest-dotnet" },
 })
 
@@ -38,7 +38,25 @@ end
 
 local function adapter(module_name, options)
   local factory = safe.optional_require(module_name)
-  return factory and factory(options) or nil
+  local made = factory and factory(options) or nil
+  if not (made and made.root) then
+    return made
+  end
+
+  -- The home directory is never the project.  A stray ~/package.json made the
+  -- jest adapter claim it for every project below, whatever its language, and
+  -- neotest then walked all of it and stopped at the first folder it may not
+  -- read: "No tests found".
+  local find_root = made.root
+  local home = vim.fs.normalize(vim.uv.os_homedir() or "")
+  made.root = function(directory)
+    local found = find_root(directory)
+    if found and vim.fs.normalize(found):lower() == home:lower() then
+      return nil
+    end
+    return found
+  end
+  return made
 end
 
 local function root(markers)
@@ -74,10 +92,12 @@ neotest.setup({
       args = { "--no-capture" },
       root = root({ "Cargo.toml" }),
     }),
-    adapter("neotest-go", {
-      experimental = { test_table = true },
-      args = { "-count=1", "-timeout=60s" },
-      root = root({ "go.mod" }),
+    -- The one gotools' :GoTest* commands drive.  What it would pass when it
+    -- registers the adapter itself is repeated here, because it keeps ours.
+    adapter("neotest-golang", {
+      runner = vim.fn.executable("gotestsum") == 1 and "gotestsum" or "go",
+      go_test_args = { "-v", "-count=1", "-timeout=60s" },
+      filter_dir_patterns = { "**/vendor", "**/testdata" },
     }),
     adapter("neotest-dotnet", {
       dap = { justMyCode = false },

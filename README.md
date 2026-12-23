@@ -46,10 +46,10 @@ modules** that replace or extend the stock editor experience.
   - used to build `telescope-fzf-native.nvim`
 - `pwsh` or `nu`
   - the config has Windows-oriented shell setup and will prefer `nu`, then `pwsh`
+- `tree-sitter` and a C compiler (`gcc`, `clang` or MSVC)
+  - build the Treesitter parsers, which are installed on first use
 - `lazygit`
   - required for `<leader>gg`
-- `chafa`
-  - optional image preview backend used by `<leader>ii` / `:ChafaImage`
 - `glow`
   - required for Markdown preview features (`<leader>ip`)
 

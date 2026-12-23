@@ -17,7 +17,6 @@ local parsers = {
   "gowork",
   "gotmpl",
   "json",
-  -- "jsonc",
   "html",
   "yaml",
   "css",
@@ -31,7 +30,6 @@ local parsers = {
   "toml",
   "sql",
   "bash",
-  "dotenv",
   "angular",
   "python",
 }
@@ -55,6 +53,7 @@ local handled_filetypes = {
   python = true,
   yaml = true,
   bash = true,
+  sh = true,
   css = true,
   dotenv = true,
   go = true,
@@ -65,13 +64,12 @@ local handled_filetypes = {
   javascript = true,
   javascriptreact = true,
   json = true,
-  -- jsonc = true,
+  jsonc = true,
   lua = true,
   markdown = true,
   query = true,
   regex = true,
   scss = true,
-  sh = true,
   sql = true,
   toml = true,
   typescript = true,
@@ -105,7 +103,8 @@ local function resolve_lang(bufnr, ft)
     return "angular"
   end
 
-  return ft_to_lang[ft] or ft
+  -- Registered names cover the rest: a `sh` file is parsed by `bash`.
+  return ft_to_lang[ft] or vim.treesitter.language.get_lang(ft) or ft
 end
 
 local function has_query(lang, query_name)
@@ -176,39 +175,7 @@ end
 
 vim.api.nvim_create_autocmd("FileType", {
   group = group,
-  pattern = {
-    "angular",
-    "java",
-    "xml",
-    "groovy",
-    "gradle",
-    "properties",
-    "jproperties",
-    "python",
-    "bash",
-    "css",
-    "dotenv",
-    "go",
-    "gomod",
-    "gowork",
-    "gotmpl",
-    "html",
-    "javascript",
-    "javascriptreact",
-    "json",
-    "jsonc",
-    "lua",
-    "markdown",
-    "query",
-    "regex",
-    "scss",
-    "sh",
-    "sql",
-    "toml",
-    "typescript",
-    "typescriptreact",
-    "vim",
-  },
+  pattern = vim.tbl_keys(handled_filetypes),
   callback = function(ev)
     handle_buffer(ev.buf)
   end,
@@ -222,6 +189,59 @@ vim.api.nvim_create_autocmd({ "BufReadPost", "BufNewFile" }, {
   end,
   desc = "Apply Angular Treesitter parser or fallback",
 })
+
+-- ── Installing parsers ──────────────────────────────────────────────────────
+-- :TSUpdate only refreshes parsers that are there, so nothing used to put the
+-- first ones in place and every language but Neovim's own few went without.
+
+--- The parsers above that are not installed.
+local function missing_parsers()
+  local installed = {}
+  for _, lang in ipairs(ts.get_installed("parsers")) do
+    installed[lang] = true
+  end
+  return vim.tbl_filter(function(lang)
+    return not installed[lang]
+  end, parsers)
+end
+
+local function install_missing()
+  local missing = missing_parsers()
+  -- Not in scripted runs: a test must not start thirty compilers.
+  if #missing == 0 or #vim.api.nvim_list_uis() == 0 then
+    return
+  end
+  if vim.fn.executable("tree-sitter") == 0 then
+    return
+  end
+
+  -- One that cannot be built is tried again tomorrow, not at every start.
+  local stamp = vim.fs.joinpath(vim.fn.stdpath("state"), "treesitter-install")
+  local attempt = os.date("%Y-%m-%d ") .. table.concat(missing, " ")
+  local ok_read, last = pcall(vim.fn.readfile, stamp)
+  if ok_read and last[1] == attempt then
+    return
+  end
+  vim.fn.mkdir(vim.fs.dirname(stamp), "p")
+  pcall(vim.fn.writefile, { attempt }, stamp)
+
+  vim.notify(("Installing %d Treesitter parsers in the background"):format(#missing), vim.log.levels.INFO)
+  ts.install(missing, { max_jobs = 4 }):await(vim.schedule_wrap(function()
+    local left = missing_parsers()
+    if #left > 0 then
+      vim.notify("Treesitter parsers not installed: " .. table.concat(left, ", "), vim.log.levels.WARN)
+    else
+      vim.notify("Treesitter parsers installed", vim.log.levels.INFO)
+    end
+    for _, bufnr in ipairs(vim.api.nvim_list_bufs()) do
+      if vim.api.nvim_buf_is_loaded(bufnr) then
+        handle_buffer(bufnr)
+      end
+    end
+  end))
+end
+
+vim.schedule(install_missing)
 
 -- If this module was loaded by the loader's FileType trigger, the current
 -- buffer's FileType event has already fired before the autocmd above exists.

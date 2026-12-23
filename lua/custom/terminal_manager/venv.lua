@@ -50,6 +50,11 @@ local function find_upward(start_dir, name)
   return nil
 end
 
+--- `dir` in front of this process's PATH.
+local function on_path(dir)
+  return dir .. require("ported.utils.platform").path_delimiter() .. (os.getenv("PATH") or "")
+end
+
 -- ── Detectors ─────────────────────────────────────────────────────────────────
 
 --- Python: .venv/, venv/, env/, .env/ with a pyvenv.cfg, or conda env.
@@ -69,7 +74,7 @@ local function detect_python(dir)
         activate_cmd = "source " .. bin .. "/activate",
         env = {
           VIRTUAL_ENV = venv_path,
-          PATH = bin .. ":" .. (os.getenv("PATH") or ""),
+          PATH = on_path(bin),
           VIRTUAL_ENV_PROMPT = "(" .. name .. ")",
         },
         display = "🐍 " .. name,
@@ -87,7 +92,7 @@ local function detect_python(dir)
       name = vim.fs.basename(active_venv),
       path = active_venv,
       activate_cmd = "source " .. bin .. "/activate",
-      env = { VIRTUAL_ENV = active_venv, PATH = bin .. ":" .. (os.getenv("PATH") or "") },
+      env = { VIRTUAL_ENV = active_venv, PATH = on_path(bin) },
       display = "🐍 " .. vim.fs.basename(active_venv),
     }
   end
@@ -142,7 +147,7 @@ local function detect_node(dir)
         type = "node",
         name = "node",
         path = dir,
-        env = { PATH = bin .. ":" .. (os.getenv("PATH") or "") },
+        env = { PATH = on_path(bin) },
         display = "⬡ node (local)",
       }
     end
