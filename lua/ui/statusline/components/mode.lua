@@ -66,17 +66,6 @@ local function get_mode_info()
   return modes[code] or { label = code:upper(), icon = "? ", hl = "StatusLineNormal" }
 end
 
---- Render the mode pill:  <icon> LABEL
---- Returns the rendered string and the active mode highlight name
---- so downstream components can also use the colour.
-function M.render(winid, width)
-  local win_width = width or (winid and vim.api.nvim_win_get_width(winid)) or 100
-  local info = get_mode_info()
-  local label = win_width > 50 and info.label or ""
-  local pill = hl(info.hl) .. info.icon .. label .. hl("StatusLine")
-  return pill, info.hl
-end
-
 function M.variants(ctx)
   local win_width = ctx.width or 100
   local info = get_mode_info()
@@ -87,11 +76,6 @@ function M.variants(ctx)
     { name = "full", text = full },
     { name = "icon", text = icon },
   }
-end
-
---- Returns just the active highlight group name (for other components to use).
-function M.active_hl()
-  return get_mode_info().hl
 end
 
 return M

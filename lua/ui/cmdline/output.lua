@@ -38,19 +38,6 @@ local function normalize_lines(lines)
   return normalized
 end
 
-local function truncate(text, max_len)
-  if type(text) ~= "string" or text == "" then
-    return ""
-  end
-  if #text <= max_len then
-    return text
-  end
-  if max_len <= 1 then
-    return text:sub(1, max_len)
-  end
-  return text:sub(1, max_len - 1) .. "…"
-end
-
 local function detect_format(command, is_error)
   local cmd = vim.trim(type(command) == "string" and command or "")
   local lower = cmd:lower()
@@ -160,7 +147,7 @@ local function make_title_chunks(format, command)
 
   local trimmed = vim.trim(type(command) == "string" and command or "")
   if trimmed ~= "" then
-    chunks[#chunks + 1] = { " :" .. truncate(trimmed, 36) .. " ", cmd_hl }
+    chunks[#chunks + 1] = { " :" .. require("ui.text").truncate(trimmed, 36) .. " ", cmd_hl }
   end
 
   return chunks
@@ -265,33 +252,29 @@ local function apply_mappings(buf, win, lines, format, command, close_fn)
   end)
 end
 
-local function open_split(kind, lines, format, command)
-  local cmd = kind == "vsplit" and "botright vsplit" or "botright split"
-  vim.cmd(cmd)
+local open_split
+
+---Give an output window its keys, `s` and `v` moving it to a split among them.
+local function bind_window(buf, win, lines, format, command)
+  local function close()
+    require("ui.window").close(win)
+  end
+  apply_mappings(buf, win, lines, format, command, close)
+  for key, kind in pairs({ s = "split", v = "vsplit" }) do
+    vim.keymap.set("n", key, function()
+      close()
+      open_split(kind, lines, format, command)
+    end, { buffer = buf, noremap = true, silent = true })
+  end
+end
+
+open_split = function(kind, lines, format, command)
+  vim.cmd(kind == "vsplit" and "botright vsplit" or "botright split")
   local win = vim.api.nvim_get_current_win()
   local buf = create_buffer(lines, format, M.config.enable_syntax)
   vim.api.nvim_win_set_buf(win, buf)
-
   set_window_style(win, format, false)
-
-  local function close()
-    if vim.api.nvim_win_is_valid(win) then
-      pcall(vim.api.nvim_win_close, win, true)
-    end
-  end
-
-  apply_mappings(buf, win, lines, format, command, close)
-
-  -- Specific split mappings: allow switching back to float or other split
-  vim.keymap.set("n", "s", function()
-    close()
-    open_split("split", lines, format, command)
-  end, { buffer = buf, noremap = true, silent = true })
-  vim.keymap.set("n", "v", function()
-    close()
-    open_split("vsplit", lines, format, command)
-  end, { buffer = buf, noremap = true, silent = true })
-
+  bind_window(buf, win, lines, format, command)
   pcall(vim.api.nvim_win_set_cursor, win, { 1, 0 })
 end
 
@@ -354,7 +337,8 @@ function M.show(spec)
   local width = math.min(max_width, math.max(config.min_width, longest + 2))
   local height = math.max(1, math.min(#lines, math.floor(vim.o.lines * config.max_height_ratio)))
   local row = math.max(0, target_row - height - 2)
-  local col = math.floor((vim.o.columns - width) / 2)
+  local geometry = require("ui.geometry")
+  local col = geometry.center_in(geometry.rect(0, 0, width, height), geometry.screen()).col
 
   local buf = create_buffer(lines, format, config.enable_syntax)
   local win = require("ui.window").open_raw(buf, true, {
@@ -373,23 +357,7 @@ function M.show(spec)
   update_chrome(win, lines, format, spec.command)
   pcall(vim.api.nvim_win_set_cursor, win, { 1, 0 })
 
-  local function close()
-    if vim.api.nvim_win_is_valid(win) then
-      pcall(vim.api.nvim_win_close, win, true)
-    end
-  end
-
-  apply_mappings(buf, win, lines, format, command, close)
-
-  vim.keymap.set("n", "s", function()
-    close()
-    open_split("split", lines, format, spec.command)
-  end, { buffer = buf, noremap = true, silent = true })
-
-  vim.keymap.set("n", "v", function()
-    close()
-    open_split("vsplit", lines, format, spec.command)
-  end, { buffer = buf, noremap = true, silent = true })
+  bind_window(buf, win, lines, format, spec.command)
 end
 
 function M.show_last()

@@ -82,10 +82,10 @@ end
 -- Growing and shrinking
 -- ---------------------------------------------------------------------------
 
---- Shrink `r` by `amount` on the edges named in `edges` (default: all).
-function M.inset(r, amount, edges)
+--- Move the edges of `r` named in `edges` inward by `amount`; outward when it
+--- is negative.
+local function move_edges(r, amount, edges)
   edges = edges or M.ALL
-  amount = math.max(0, round(amount))
   local left = has(edges, M.LEFT) and amount or 0
   local right = has(edges, M.RIGHT) and amount or 0
   local top = has(edges, M.TOP) and amount or 0
@@ -93,15 +93,14 @@ function M.inset(r, amount, edges)
   return M.rect(r.col + left, r.row + top, r.width - left - right, r.height - top - bottom)
 end
 
+--- Shrink `r` by `amount` on the edges named in `edges` (default: all).
+function M.inset(r, amount, edges)
+  return move_edges(r, math.max(0, round(amount)), edges)
+end
+
 --- Grow `r` by `amount` on the edges named in `edges` (default: all).
 function M.expand(r, amount, edges)
-  edges = edges or M.ALL
-  amount = math.max(0, round(amount))
-  local left = has(edges, M.LEFT) and amount or 0
-  local right = has(edges, M.RIGHT) and amount or 0
-  local top = has(edges, M.TOP) and amount or 0
-  local bottom = has(edges, M.BOTTOM) and amount or 0
-  return M.rect(r.col - left, r.row - top, r.width + left + right, r.height + top + bottom)
+  return move_edges(r, -math.max(0, round(amount)), edges)
 end
 
 -- ---------------------------------------------------------------------------

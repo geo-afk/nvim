@@ -12,8 +12,8 @@ local function eq(actual, expected, message)
 end
 
 -- ── Every module loads ──────────────────────────────────────────────────────
--- messages/showcase/menu act on load and are covered by a full start.
-local skip = { ["ui.messages"] = true, ["ui.showcase"] = true, ["ui.menu"] = true }
+-- messages/showcase act on load and are covered by a full start.
+local skip = { ["ui.messages"] = true, ["ui.showcase"] = true }
 local sources = {}
 for _, dir in ipairs({ "lua", "tests" }) do
   for name, kind in vim.fs.dir(root .. "/" .. dir, { depth = 10 }) do
@@ -174,5 +174,66 @@ type_keys("git br<CR>")
 vim.wait(1000, function() return lua("return _G.channel ~= nil") end, 10)
 eq(lua("return _G.channel"), "git-branch", "a Television channel is found by typing")
 
+-- ── The right-click menu ────────────────────────────────────────────────────
+lua([[
+  vim.cmd("silent! only! | enew!")
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, { "first", "second" })
+  vim.api.nvim_win_set_cursor(0, { 2, 0 })
+  _G.origin = vim.api.nvim_get_current_win()
+  require("ui.menu").show()
+]])
+local menu = lua("local c = vim.api.nvim_win_get_config(0); return { c.row, c.col, c.width }")
+assert(menu[1] >= 1 and menu[1] <= 3 and menu[2] <= 2, "the menu opens at the cursor: " .. vim.inspect(menu))
+assert(menu[3] < 50, "and is no wider than a menu: " .. menu[3])
+type_keys("<CR>") -- the first entry, "Cut line"
+vim.wait(1000, function() return lua("return vim.api.nvim_buf_line_count(0)") == 1 end, 10)
+eq(lua("return { vim.api.nvim_buf_get_lines(0, 0, -1, false), vim.api.nvim_get_current_win() == _G.origin }"),
+  { { "first" }, true }, "an entry acts on the line and window the menu was opened from")
+
+-- At the corner of the screen it moves to stay on it, border included.
+local corner = lua([[
+  local h = require("ui.picker").open({ { label = "one" } }, { width = 20, at = { row = 99, col = 999 } })
+  local c = vim.api.nvim_win_get_config(h.window)
+  require("ui.window").close(h.window)
+  return { c.row + c.height + 2 <= vim.o.lines, c.col + c.width + 2 <= vim.o.columns }
+]])
+eq(corner, { true, true }, "a panel asked for past the edge stays on the screen")
+
 vim.fn.jobstop(child)
+
+-- ── One of each ─────────────────────────────────────────────────────────────
+do -- names are cut between characters, by the statusline too
+  local cut = require("ui.statusline.utils").compact_branch("éééééééééé", 6)
+  eq({ vim.api.nvim_strwidth(cut), cut:gsub("é", "") }, { 6, "…", 5 }, "a branch is cut at a character")
+end
+
+do -- the tabline and the command line agree about a project
+  local project = require("ui.project")
+  local dir = vim.fn.tempname()
+  vim.fn.mkdir(dir .. "/src", "p")
+  vim.fn.writefile({}, dir .. "/go.mod")
+  vim.fn.writefile({}, dir .. "/package.json")
+  local buffer = vim.fn.bufadd(dir .. "/src/main.go")
+  local cwd = vim.fn.getcwd()
+  vim.cmd.cd(vim.fn.fnameescape(dir))
+  eq({ project.of(buffer).type, project.current().type }, { "go", "go" }, "both see a Go project")
+  vim.cmd.cd(vim.fn.fnameescape(cwd))
+  vim.fn.delete(dir, "rf")
+end
+
+do -- the command line's colours follow the colourscheme
+  local colors = require("ui.cmdline.colors")
+  vim.api.nvim_set_hl(0, "DiagnosticWarn", { fg = "#123456" })
+  colors.refresh()
+  eq(colors.get_palette().amber, "#123456", "the search accent is the scheme's warning colour")
+end
+
+do -- and its popup obeys the Nerd Font setting it is given
+  local config = require("ui.cmdline.config")
+  vim.g.have_nerd_font = true
+  config.to_ui_config(config.resolve({ nerd_font = false }))
+  eq(config.use_nerd_font(), false, "setup() wins over vim.g")
+  config.to_ui_config(config.resolve({}))
+  eq(config.use_nerd_font(), true, "and vim.g decides when it says nothing")
+end
 print("ui_spec: ok")

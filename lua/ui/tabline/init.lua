@@ -79,36 +79,27 @@ function M.switch_to_buffer(bufnr)
   end
 end
 
-function M.next_buffer()
-  if not _buffers then
-    return
-  end
-  local bufs = _buffers.get_buffers()
+--- Go `delta` buffers along the bar, round its ends.
+local function step(delta)
+  local bufs = _buffers and _buffers.get_buffers() or {}
   if #bufs == 0 then
     return
   end
   local current = vim.api.nvim_get_current_buf()
-  local idx = _buffers.get_index(current) or 0
-  local next_b = bufs[(idx % #bufs) + 1]
-  if next_b and next_b ~= current then
-    M.switch_to_buffer(next_b)
+  -- From a buffer that is not on the bar: next is the first, previous the last.
+  local idx = _buffers.get_index(current) or (delta > 0 and 0 or 1)
+  local target = bufs[(idx - 1 + delta) % #bufs + 1]
+  if target and target ~= current then
+    M.switch_to_buffer(target)
   end
 end
 
+function M.next_buffer()
+  step(1)
+end
+
 function M.prev_buffer()
-  if not _buffers then
-    return
-  end
-  local bufs = _buffers.get_buffers()
-  if #bufs == 0 then
-    return
-  end
-  local current = vim.api.nvim_get_current_buf()
-  local idx = _buffers.get_index(current) or 1
-  local prev_b = bufs[((idx - 2) % #bufs) + 1]
-  if prev_b and prev_b ~= current then
-    M.switch_to_buffer(prev_b)
-  end
+  step(-1)
 end
 
 -- ─── buffer management ────────────────────────────────────────────────────
@@ -155,10 +146,7 @@ function M.invalidate_all_caches(bufnr)
     _buffers.invalidate_cache()
   end
   -- 3. Invalidate project detection cache
-  local ok_proj, proj = pcall(require, "ui.tabline.projects")
-  if ok_proj then
-    proj.invalidate_cache(bufnr)
-  end
+  require("ui.project").invalidate(bufnr)
 end
 
 -- ─── autocmds ─────────────────────────────────────────────────────────────

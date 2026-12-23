@@ -17,6 +17,8 @@
 --
 -- Both now call get_context() here, and "!" is part of the boundary class.
 
+local fuzzy = require("ui.fuzzy")
+
 local M = {}
 
 -- Characters that terminate the token being completed.  "!" is included so
@@ -93,59 +95,22 @@ end
 -- Fuzzy scoring (case-insensitive)
 -- ---------------------------------------------------------------------------
 
----Score how well `query` matches `str`.
+---What a candidate that begins with the query is worth over one that only
+---contains it.  Commands and options are typed from their start.
+local PREFIX = 50
+
+---Score how well `query` matches `str`, by the matcher every picker uses.
 ---Returns nil when `query` is not a subsequence of `str` — callers must treat
 ---nil as "no match" and drop the candidate, not coerce it to 0.
 ---@param str   string
 ---@param query string
----@return integer|nil
+---@return number|nil
 function M.fuzzy_score(str, query)
-  if not query or query == "" then
-    return 1
+  local score, positions = fuzzy.score(str, query)
+  if score and #positions > 0 and positions[#positions] == #positions then
+    score = score + PREFIX
   end
-
-  local sl = str:lower()
-  local ql = query:lower()
-  local qi = 1
-  local score = 0
-  local consecutive = 0
-  local last_ci = -2
-
-  for ci = 1, #sl do
-    if qi > #ql then
-      break
-    end
-    if sl:sub(ci, ci) == ql:sub(qi, qi) then
-      if ci == last_ci + 1 then
-        consecutive = consecutive + 1
-        score = score + consecutive * 3
-      else
-        consecutive = 1
-        score = score + 1
-      end
-      if ci == 1 then
-        score = score + 8
-      end
-      if ci > 1 then
-        local prev = sl:sub(ci - 1, ci - 1)
-        if prev == " " or prev == "_" or prev == "-" or prev == "." then
-          score = score + 4
-        end
-      end
-      last_ci = ci
-      qi = qi + 1
-    end
-  end
-
-  if qi > #ql then
-    if vim.startswith(sl, ql) then
-      score = score + 50
-    end
-    score = score - math.floor(#str / 8)
-    return math.max(1, score)
-  end
-
-  return nil
+  return score
 end
 
 ---Rank `items` against `query`, dropping non-matches.

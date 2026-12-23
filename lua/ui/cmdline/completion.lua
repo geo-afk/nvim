@@ -9,7 +9,7 @@ local _pkg = (...):match("^(.+)%.[^.]+$")
   or error("[nvim-cmdline] completion.lua must be loaded as a submodule")
 local context = require(_pkg .. ".context")
 local cmdline_config = require(_pkg .. ".config")
-local text = require(_pkg .. ".core.text")
+local text = require("ui.text")
 
 local HAS_RIGHT_ALIGN = vim.fn.has("nvim-0.9") == 1
 
@@ -45,7 +45,7 @@ local KINDS = {
   unknown = { icon = "󰂚 ", label = "", desc = "", hl = "NvimCmdlineKindBadge" },
 }
 
--- ASCII fallbacks.  use_nerd_font() previously gated only the prompt badge, so
+-- ASCII fallbacks.  cmdline_config.use_nerd_font() previously gated only the prompt badge, so
 -- on a terminal without a Nerd Font every completion row still rendered a
 -- private-use glyph as a replacement box (F21).
 local KIND_ASCII = {
@@ -55,24 +55,11 @@ local KIND_ASCII = {
   expression = "= ", unknown = "  ",
 }
 
----Nerd Font available?  Mirrors ui.lua: explicit config wins, else vim.g.
-local function use_nerd_font()
-  local cfg = cmdline_config.defaults
-  local explicit = rawget(M, "_nerd_font")
-  if explicit ~= nil then
-    return explicit == true
-  end
-  if cfg and cfg.nerd_font ~= nil then
-    return cfg.nerd_font == true
-  end
-  return vim.g.have_nerd_font == true or vim.g.have_nerd_font == 1
-end
-
 ---Icon for a kind, honouring the Nerd Font setting.
 ---@param k CompKind
 ---@return string
 local function kind_icon(k)
-  if use_nerd_font() then
+  if cmdline_config.use_nerd_font() then
     return k.icon
   end
   return KIND_ASCII[k.key] or "  "
@@ -328,8 +315,7 @@ end
 --    the literal line text so nothing is displaced)
 -- ---------------------------------------------------------------------------
 
--- Shared with ui.lua via core/text.lua (F19).
-local trunc, pad_to = text.truncate, text.pad
+local trunc, pad_to = text.truncate, text.pad_right
 
 local function build_lines()
   local lines = {}

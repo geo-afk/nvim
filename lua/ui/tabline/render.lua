@@ -134,7 +134,7 @@ end
 function M.setup(config)
   _config = config
   buffers_mod = require("ui.tabline.buffers")
-  projects_mod = require("ui.tabline.projects")
+  projects_mod = require("ui.project")
   highlights_mod = require("ui.tabline.highlights")
 
   name_cache.fingerprint = nil
@@ -213,7 +213,7 @@ function M.render()
       local is_ro = vim.bo[b].readonly or not vim.bo[b].modifiable
 
       -- 1. Project details & dynamic highlight generation
-      local proj = projects_mod.detect(b)
+      local proj = projects_mod.of(b)
       local sel_hl, edge_hl, close_hl, ro_hl
 
       if is_cur then

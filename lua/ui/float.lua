@@ -13,26 +13,15 @@ end
 
 -- ─── Geometry ────────────────────────────────────────────────────────────────
 
-local function editor_size()
-  return vim.o.columns, vim.o.lines - vim.o.cmdheight - 1
-end
+local geometry = require("ui.geometry")
 
-local function clamp(v, lo, hi)
-  return math.max(lo, math.min(hi, v))
-end
-
-local function resolve_size(spec, total)
-  if spec > 0 and spec < 1 then
-    return math.floor(total * spec)
-  end
-  return math.floor(spec)
-end
-
-local function center_pos(cols, rows, width, height)
-  return {
-    row = math.floor((rows - height) / 2),
-    col = math.floor((cols - width) / 2),
-  }
+--- The size `opts` asks for: a fraction of the screen below 1, cells above.
+local function size_of(opts)
+  local screen = geometry.screen()
+  local box = geometry.scale(screen, opts.width, opts.height)
+  return geometry.rect(0, 0,
+    math.max(10, math.min(box.width, screen.width - 4)),
+    math.max(3, math.min(box.height, screen.height - 4)))
 end
 
 -- ─── Win config ──────────────────────────────────────────────────────────────
@@ -51,48 +40,34 @@ local DEFAULTS = {
   zindex = 50,
 }
 
-local function build_win_config(opts, width, height)
-  local cols, rows = editor_size()
+local function build_win_config(opts)
+  local screen, box = geometry.screen(), size_of(opts)
   local pos = opts.position or "center"
-  local row, col
+  local placed = geometry.center_in(box, screen)
 
-  if pos == "center" then
-    local p = center_pos(cols, rows, width, height)
-    row, col = p.row, p.col
-  elseif pos == "top" then
-    row = 2
-    col = math.floor((cols - width) / 2)
+  if pos == "top" then
+    placed.row = 2
   elseif pos == "bottom" then
-    row = rows - height - 2
-    col = math.floor((cols - width) / 2)
+    placed.row = screen.height - box.height - 2
   elseif pos == "cursor" then
     local cpos = vim.api.nvim_win_get_cursor(0)
     local winpos = vim.api.nvim_win_get_position(0)
-    row = winpos[1] + cpos[1] - vim.fn.line("w0")
-    col = winpos[2] + cpos[2]
-    if row + height > rows then
-      row = row - height - 1
-    end
-    if col + width > cols then
-      col = cols - width - 1
+    placed.row = winpos[1] + cpos[1] - vim.fn.line("w0")
+    placed.col = winpos[2] + cpos[2]
+    if placed.row + box.height > screen.height then
+      placed.row = placed.row - box.height - 1
     end
   elseif type(pos) == "table" then
-    row = pos.row or 0
-    col = pos.col or 0
-  else
-    local p = center_pos(cols, rows, width, height)
-    row, col = p.row, p.col
+    placed.row, placed.col = pos.row or 0, pos.col or 0
   end
-
-  row = clamp(row, 0, math.max(0, rows - height))
-  col = clamp(col, 0, math.max(0, cols - width))
+  placed = geometry.clamp(placed, screen)
 
   local wc = {
     relative = "editor",
-    row = row,
-    col = col,
-    width = width,
-    height = height,
+    row = placed.row,
+    col = placed.col,
+    width = placed.width,
+    height = placed.height,
     border = opts.border,
     style = opts.style or "minimal",
     focusable = opts.focusable ~= false,
@@ -119,10 +94,6 @@ end
 function M.open(opts)
   opts = vim.tbl_deep_extend("keep", opts or {}, DEFAULTS)
 
-  local cols, rows = editor_size()
-  local width = clamp(resolve_size(opts.width, cols), 10, cols - 4)
-  local height = clamp(resolve_size(opts.height, rows), 3, rows - 4)
-
   local buf = opts.buf
   if not buf or not vim.api.nvim_buf_is_valid(buf) then
     buf = require("ui.buffer").create_raw(false, true)
@@ -140,7 +111,7 @@ function M.open(opts)
     vim.bo[buf].modifiable = opts.modifiable or false
   end
 
-  local wc = build_win_config(opts, width, height)
+  local wc = build_win_config(opts)
   local win = require("ui.window").open_raw(buf, opts.enter ~= false, wc)
 
   vim.wo[win].wrap = false
@@ -258,7 +229,7 @@ function M.restore(id)
   if not vim.api.nvim_buf_is_valid(f.buf) then
     return false
   end
-  local wc = build_win_config(f.opts, clamp(resolve_size(f.opts.width, editor_size()), 10, editor_size() - 4), clamp(resolve_size(f.opts.height, select(2, editor_size())), 3, select(2, editor_size()) - 4))
+  local wc = build_win_config(f.opts)
   f.win = require("ui.window").open_raw(f.buf, f.opts.enter ~= false, wc)
   return f.win
 end
@@ -286,12 +257,12 @@ function M.popup(lines, opts)
 end
 
 function M.fullscreen(title, lines, opts)
-  local cols, rows = editor_size()
+  local screen = geometry.screen()
   return M.open(vim.tbl_extend("force", {
     title = title,
     lines = lines,
-    width = cols - 4,
-    height = rows - 4,
+    width = screen.width - 4,
+    height = screen.height - 4,
     position = "center",
     zindex = 100,
   }, opts or {}))

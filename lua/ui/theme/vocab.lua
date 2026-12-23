@@ -1,19 +1,11 @@
 -- Colorscheme-derived token vocabulary (reads active Neovim colorscheme groups).
 local M = {}
 
-local function hl(name)
-  local ok, def = pcall(vim.api.nvim_get_hl, 0, { name = name, link = false })
-  return (ok and type(def) == "table") and def or {}
-end
+local color = require("ui.theme.color")
+local hl = color.group
 
-local function hex(val, fallback)
-  if type(val) == "number" then
-    return ("#%06x"):format(val)
-  end
-  if type(val) == "string" and val:match("^#%x%x%x%x%x%x$") then
-    return val
-  end
-  return fallback
+local function hex(value, fallback)
+  return color.hex(value) or fallback
 end
 
 function M.tokens(_)
@@ -58,6 +50,8 @@ function M.tokens(_)
     warning_fg = hex(warn.fg, is_light and "#b08800" or "#e0af68"),
     error_fg = hex(err.fg, is_light and "#d73a49" or "#f7768e"),
     success_fg = hex(ok.fg or hint.fg, is_light and "#22863a" or "#9ece6a"),
+    -- Text on a bright pill, whatever the background is.
+    on_accent = "#11111b",
     on_error = is_light and "#ffffff" or "#1a1b26",
     namespace = hex(ns.fg, is_light and "#6f42c1" or "#bb9af7"),
     number = hex(num.fg, is_light and "#005cc5" or "#ff9e64"),

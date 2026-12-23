@@ -1,5 +1,5 @@
 -- nvim-cmdline/colors.lua
--- "Nightfall+" palette — per-mode accent colours without bleeding into input.
+-- Per-mode accent colours, from the colourscheme, without bleeding into input.
 -- Badge:  fg-only accent (no bg)  →  no colour block in the input area.
 -- Title:  bg accent segments in the border only  →  correct containment.
 -- Hints:  no explicit bg  →  inherits window bg, fg accents pop cleanly.
@@ -7,75 +7,82 @@
 local M = {}
 
 -- ---------------------------------------------------------------------------
--- Raw palette
+-- Palette
 -- ---------------------------------------------------------------------------
 
-local P = {
-  -- ── Backgrounds ───────────────────────────────────────────────────────────
-  -- bg = "#0f1520",
-  bg = "NONE",
-  popup_bg = "#141b28",
-  sel_bg = "#213a58",
-  muted_bg = "#131a26",
-  border_dim = "#46506b",
-  border_glow = "#84bdf7",
-  chip_bg = "#1a2333",
-  chip_bg_soft = "#172131",
+local P = {}
+local project_accent = nil -- set per project by update_accent()
 
-  -- ── Foregrounds ───────────────────────────────────────────────────────────
-  fg = "#e6edf3",
-  fg2 = "#d0d7de",
-  dim = "#677189",
-  sub = "#99a2b3",
+---Fill `P` from the colourscheme.  In place: callers hold on to the table.
+local function load_palette()
+  local t = require("ui.theme.vocab").tokens({})
+  local mix = require("ui.theme.color").mix
+  local function tint(hue)
+    return mix(hue, t.bg, 0.16)
+  end
 
-  -- ── Accent hues ───────────────────────────────────────────────────────────
-  cyan = "#79c0ff",
-  cyan2 = "#58a6ff",
-  amber = "#e3b341",
-  amber2 = "#d4a017",
-  green = "#56d364",
-  green2 = "#3fb950",
-  red = "#f85149",
-  rose = "#ff7b72",
-  lavender = "#a5b4fc",
-  orange = "#f0883e",
-  lime = "#7ee787",
-  teal = "#39d5d3",
-  blue = "#58a6ff",
-  pink = "#f778ba",
+  for key, value in pairs({
+    -- Backgrounds
+    bg = "NONE",
+    popup_bg = t.float,
+    sel_bg = mix(t.accent, t.bg, 0.28),
+    muted_bg = mix(t.fg, t.bg, 0.03),
+    border_dim = mix(t.fg, t.bg, 0.3),
+    border_glow = mix(t.fg, t.accent, 0.2),
+    chip_bg = mix(t.fg, t.bg, 0.08),
+    chip_bg_soft = mix(t.fg, t.bg, 0.05),
 
-  -- ── Title accent backgrounds (border title only — NOT used anywhere else) ─
-  -- These are intentionally ONLY referenced by NvimCmdlineTitle* groups, which
-  -- are set exclusively via the floating-window title segment API.  They never
-  -- appear in buffer highlights so there is no risk of bleed into the input.
-  tbg_cmd = "#12243d",
-  tbg_search = "#251a00",
-  tbg_lua = "#1b1240",
-  tbg_shell = "#0c2218",
-  tbg_help = "#0c1e38",
-  tbg_opts = "#0a2428",
-  tbg_subst = "#2a1400",
-  tbg_filter = "#2a0810",
-  tbg_file = "#0e2218",
-  tbg_output = "#0f2238",
-  tbg_output_soft = "#15263a",
-  tbg_error = "#301416",
+    -- Foregrounds
+    fg = t.fg,
+    fg2 = mix(t.fg, t.fg_dim, 0.8),
+    sub = mix(t.fg, t.fg_dim, 0.4),
+    dim = t.fg_dim,
 
-  -- ── Completion kind backgrounds ───────────────────────────────────────────
-  kind_bg = "#1f2b3e",
-  kind_sel_bg = "#163356",
+    -- Accent hues
+    cyan = t.info_fg,
+    cyan2 = t.accent,
+    blue = t.accent,
+    amber = t.warning_fg,
+    amber2 = mix(t.warning_fg, t.bg, 0.85),
+    green = t.success_fg,
+    green2 = mix(t.success_fg, t.bg, 0.85),
+    lime = t.string,
+    red = t.error_fg,
+    rose = mix(t.fg, t.error_fg, 0.2),
+    lavender = t.keyword,
+    pink = t.namespace,
+    orange = t.number,
+    teal = t.type,
 
-  -- ── Scrollbar ─────────────────────────────────────────────────────────────
-  scroll_thumb = "#4d6fa3",
-  scroll_track = "#232b3e",
+    -- Tints behind a mode's badge and title
+    tbg_cmd = tint(t.accent),
+    tbg_search = tint(t.warning_fg),
+    tbg_lua = tint(t.keyword),
+    tbg_shell = tint(t.success_fg),
+    tbg_help = tint(t.accent),
+    tbg_opts = tint(t.type),
+    tbg_subst = tint(t.number),
+    tbg_filter = tint(t.error_fg),
+    tbg_file = tint(t.string),
+    tbg_output = tint(t.accent),
+    tbg_output_soft = mix(t.accent, t.bg, 0.1),
+    tbg_error = tint(t.error_fg),
 
-  -- ── Live preview ──────────────────────────────────────────────────────────
-  preview_del_bg = "#2c1a1a",
-  preview_add_bg = "#122f1a",
+    -- Completion kinds, scrollbar, live preview
+    kind_bg = mix(t.fg, t.bg, 0.1),
+    kind_sel_bg = mix(t.accent, t.bg, 0.24),
+    scroll_thumb = mix(t.accent, t.bg, 0.55),
+    scroll_track = mix(t.fg, t.bg, 0.1),
+    preview_del_bg = tint(t.error_fg),
+    preview_add_bg = tint(t.success_fg),
 
-  -- ── Project Accents ──────────────────────────────────────────────────────
-  accent = "#58a6ff", -- Default
-}
+    accent = project_accent or t.accent,
+  }) do
+    P[key] = value
+  end
+end
+
+load_palette()
 
 -- ---------------------------------------------------------------------------
 -- Public: raw palette access
@@ -94,6 +101,7 @@ function M.update_accent(color)
   if color == nil or color == P.accent then
     return
   end
+  project_accent = color
   P.accent = color
   M.setup_highlights()
 end
@@ -101,6 +109,7 @@ end
 ---Force a full re-apply regardless of the current accent.
 ---Used by the ColorScheme hook, where every group must be rewritten.
 function M.refresh()
+  load_palette()
   M.setup_highlights()
   pcall(M.setup_preview_highlights)
 end

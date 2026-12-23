@@ -23,10 +23,11 @@ local debounce = require("ui.debounce")
 local preview = require(_pkg .. ".preview")
 local output = require(_pkg .. ".output")
 
-local project = require(_pkg .. ".project")
+local project = require("ui.project")
 local context = require(_pkg .. ".context")
 local cmdline_config = require(_pkg .. ".config")
-local text = require(_pkg .. ".core.text")
+local text = require("ui.text")
+local geometry = require("ui.geometry")
 local log = require(_pkg .. ".log")
 
 -- ---------------------------------------------------------------------------
@@ -135,14 +136,6 @@ local MODE_INFO = {
   },
 }
 
----Return true when nerd-font icons should be used.
----Priority: M.config.nerd_font (explicit) → vim.g.have_nerd_font → false.
-local function use_nerd_font()
-  if M.config.nerd_font ~= nil then
-    return M.config.nerd_font == true
-  end
-  return vim.g.have_nerd_font == true or vim.g.have_nerd_font == 1
-end
 
 local get_title
 
@@ -176,7 +169,7 @@ local function get_width()
 end
 
 local function get_col(w)
-  return math.floor((vim.o.columns - w) / 2)
+  return geometry.center_in(geometry.rect(0, 0, w, 1), geometry.screen()).col
 end
 
 ---True when a hint row will be drawn for `mode`.
@@ -402,7 +395,7 @@ local function render_badge(buf, info, subtype)
   vim.api.nvim_buf_clear_namespace(buf, NS_BADGE, 0, -1)
 
   local col_hl, _ = get_badge_hls(state.mode, subtype)
-  local nf = use_nerd_font()
+  local nf = cmdline_config.use_nerd_font()
   local icon = (subtype and type(subtype.icon) == "string" and subtype.icon ~= "") and subtype.icon or info.icon
   local ascii_icon = (info.icon_ascii or " :  "):gsub("%s+", "")
   local badge_text = nf and (" " .. icon) or (truncate_label(ascii_icon, 4))
@@ -423,7 +416,7 @@ end
 
 ---Return the correct window title for the current state.
 get_title = function(info, subtype)
-  local nf = use_nerd_font()
+  local nf = cmdline_config.use_nerd_font()
   if subtype and type(subtype.title) == "string" and subtype.title ~= "" then
     return subtype.title
   end
@@ -1339,7 +1332,7 @@ function M.open(mode, opts)
     or vim.api.nvim_get_current_win()
 
   -- Project context detection
-  local ctx = project.detect()
+  local ctx = project.current()
   colors.update_accent(ctx.color)
 
   -- Save search state
