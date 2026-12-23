@@ -109,7 +109,13 @@ function M.command(binary, channel, output, mark)
     vim.list_extend(tv, { "--source-output", MARK .. "{}" })
   end
   if vim.fn.has("win32") == 1 then
-    return vim.list_extend(vim.list_extend({ "cmd", "/c" }, tv), { ">", output })
+    -- In a terminal Neovim hands cmd its arguments as they are, so what may
+    -- hold a space is quoted here.  `call`, because cmd drops the quotes of a
+    -- line that starts with one.
+    local function quoted(arg)
+      return arg:find("[ &()^]") and ('"%s"'):format(arg) or arg
+    end
+    return vim.list_extend(vim.list_extend({ "cmd", "/c", "call" }, vim.tbl_map(quoted, tv)), { ">", quoted(output) })
   end
   return vim.list_extend({ "sh", "-c", 'out=$1; shift; exec "$@" >"$out"', "tv", output }, tv)
 end

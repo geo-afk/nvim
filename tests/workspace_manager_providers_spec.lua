@@ -194,7 +194,8 @@ end
 do
   reset()
   only_one_window()
-  local tmp = vim.fn.resolve(vim.fn.fnamemodify(vim.fn.tempname(), ":h"))
+  -- Real paths: the temp folder may be given by its short name (RUNNER~1).
+  local tmp = vim.uv.fs_realpath(vim.fn.fnamemodify(vim.fn.tempname(), ":h"))
   assert_ok(vim.fn.isdirectory(tmp) == 1, "precondition: need a real directory to lcd into")
   local win = scratch_split()
   vim.cmd("lcd " .. vim.fn.fnameescape(tmp))
@@ -202,7 +203,7 @@ do
   local id = actions.stash({ win = win, notify = false })
   assert_ok(state.get(id).meta.cwd ~= "", "capture should record the window's cwd")
   assert_ok(actions.restore({ id = id, notify = false }), "restore should succeed")
-  local restored_cwd = vim.fn.resolve(vim.fn.getcwd(vim.api.nvim_get_current_win()))
+  local restored_cwd = vim.uv.fs_realpath(vim.fn.getcwd(vim.api.nvim_get_current_win()))
   assert_ok(restored_cwd == tmp, "the window-local cwd should be re-applied, got: " .. restored_cwd)
   vim.cmd("lcd " .. vim.fn.fnameescape(vim.fn.getcwd(-1, -1)))
 end

@@ -6,7 +6,7 @@ local function ok(value, message)
   if not value then error(message, 2) end
 end
 
-local dir = vim.fn.tempname()
+local dir = vim.fn.tempname() .. " with a space"
 vim.fn.mkdir(dir, "p")
 local fake
 if vim.fn.has("win32") == 1 then
