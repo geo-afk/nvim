@@ -4,13 +4,13 @@
 --- window, so the whole visual design can be tested by reading it — including
 --- the part that is easiest to get wrong and hardest to notice, which is
 --- whether every line actually fits the panel it will be painted into.
-local ansi = require('ported.ui.ansi')
-local canvas = require('ported.ui.canvas')
-local format = require('ported.ui.format')
-local glyphs = require('ported.ui.glyphs')
+local ansi = require('ui.ansi')
+local canvas = require('ui.canvas')
+local format = require('ui.format')
+local glyphs = require('ui.glyphs')
 local logline = require('ported.runner.logline')
 local parse = require('ported.runner.parse')
-local text = require('ported.ui.text')
+local text = require('ui.text')
 
 local M = {}
 
@@ -149,7 +149,7 @@ M.TITLE_PATH = 40
 --- @param run table
 --- @return string  for ui.window's title
 function M.title(run)
-  return require('ported.ui.title')('runner', format.short_path((run or {}).cwd, nil, M.TITLE_PATH))
+  return require('ui.title')('runner', format.short_path((run or {}).cwd, nil, M.TITLE_PATH))
 end
 
 -- ---------------------------------------------------------------------------

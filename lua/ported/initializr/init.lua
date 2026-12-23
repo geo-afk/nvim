@@ -179,7 +179,7 @@ end
 -- ---------------------------------------------------------------------------
 
 local function panel_width()
-  local columns = require("ported.ui.geometry").screen().width
+  local columns = require("ui.geometry").screen().width
   return math.max(48, math.min(80, columns - 8))
 end
 
@@ -193,11 +193,11 @@ end
 
 local function draw()
   if not session then return end
-  local window = require("ported.ui.window")
-  local title = require("ported.ui.title")
+  local window = require("ui.window")
+  local title = require("ui.title")
   local built = view.build(session.state, session.model, panel_width(), { home = vim.uv.os_homedir() })
   session.targets = built.targets
-  local heading = title("spring initializr", session.busy and ("creating" .. require("ported.ui.glyphs").get("mark.ellipsis")) or view.summary(session.state, session.model))
+  local heading = title("spring initializr", session.busy and ("creating" .. require("ui.glyphs").get("mark.ellipsis")) or view.summary(session.state, session.model))
   if session.handle then
     window.update(session.handle, built.rows, { title = heading })
   end
@@ -205,7 +205,7 @@ local function draw()
 end
 
 local function focus()
-  if session and session.handle then require("ported.ui.window").focus(session.handle.window) end
+  if session and session.handle then require("ui.window").focus(session.handle.window) end
 end
 
 local function under_cursor()
@@ -253,7 +253,7 @@ local function edit_field(field)
 end
 
 local function dependency_items()
-  local glyphs = require("ported.ui.glyphs")
+  local glyphs = require("ui.glyphs")
   local boot = session.state.values.bootVersion
   local items = {}
   for _, dependency in ipairs(session.model.order) do
@@ -273,8 +273,8 @@ end
 
 local function pick_dependencies()
   local current = session
-  local picker = require("ported.ui.picker")
-  local title = require("ported.ui.title")
+  local picker = require("ui.picker")
+  local title = require("ui.title")
   local handle = picker.open(dependency_items(), {
     name = "SpringInitializrDependencies",
     title = title("dependencies", "Spring Boot " .. session.state.values.bootVersion),
@@ -323,7 +323,7 @@ local function point_at(field)
 end
 
 local function opened(target, file)
-  local window = require("ported.ui.window")
+  local window = require("ui.window")
   vim.cmd({ cmd = "cd", args = { target }, magic = { file = false } })
   window.focus_editor()
   if file then vim.cmd({ cmd = "edit", args = { file }, magic = { file = false } }) end
@@ -364,7 +364,7 @@ local function create()
     end
     if not made then return current.notify(detail, L.ERROR) end
 
-    if session == current then require("ported.ui.window").close(session.handle.window) end
+    if session == current then require("ui.window").close(session.handle.window) end
     opened(made, detail)
     current.notify(("Created %s: %s\n%s"):format(values.artifactId, summary, made))
   end
@@ -391,7 +391,7 @@ local function create()
 end
 
 local function open_panel(model, opts)
-  local window = require("ported.ui.window")
+  local window = require("ui.window")
   session = {
     model = model,
     base = opts.base,
@@ -443,7 +443,7 @@ function M.open(opts)
   local base = opts.base or vim.g.spring_initializr_url or M.BASE
   local notify = opts.notify or require("ported.errors").notifier("Spring Initializr")
   if not require("ported.kv").peek(M.NAMESPACE, base) then
-    notify("Asking " .. host_of(base) .. " what it offers" .. require("ported.ui.glyphs").get("mark.ellipsis"))
+    notify("Asking " .. host_of(base) .. " what it offers" .. require("ui.glyphs").get("mark.ellipsis"))
   end
 
   M.metadata(base, function(model, err)

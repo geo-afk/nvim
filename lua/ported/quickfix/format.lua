@@ -12,9 +12,9 @@
 --- Pure: entries whose paths the boundary has already resolved go in,
 --- strings and highlight spans come out. `quickfix/init.lua` is the
 --- `'quickfixtextfunc'` that feeds it.
-local format = require("ported.ui.format")
-local glyphs = require("ported.ui.glyphs")
-local text = require("ported.ui.text")
+local format = require("ui.format")
+local glyphs = require("ui.glyphs")
+local text = require("ui.text")
 
 local M = {}
 

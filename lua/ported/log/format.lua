@@ -67,7 +67,7 @@ M.SAMPLE = 200
 --- @param line string
 --- @return string
 function M.strip(line)
-  return require("ported.ui.text").strip_ansi(line)
+  return require("ui.text").strip_ansi(line)
 end
 
 -- ---------------------------------------------------------------------------

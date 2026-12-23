@@ -125,29 +125,30 @@ Inside Neovim:
     │   ├── autocmds.lua
     │   ├── keymaps.lua
     │   ├── lsp.lua
-    │   ├── options.lua
-    │   ├── ui_showcase.lua
-    │   └── ui.lua
+    │   └── options.lua
     ├── custom/
     │   ├── autoclose/
     │   ├── glow.lua
     │   ├── lazygit.lua
     │   ├── codelens.lua
-    │   ├── cmdline/
     │   ├── code_action/
     │   ├── explorer/
-    │   ├── float_term/
     │   ├── lsp_keymapper/
     │   ├── loader/
     │   ├── pack_manager/
-    │   ├── right_menu/
-    │   ├── statusline/
-    │   ├── tabline/
     │   └── terminal_manager/
     ├── overseer/                      ← task runner templates (Go, Node, Angular)
+    ├── ported/                        ← ported IDE features (Java/Spring, logs, history, GitLab CI …)
     ├── plugins/
     │   ├── dap.lua                    ← debugger config
     │   └── overseer.lua               ← task runner config
+    ├── ui/                            ← everything the editor draws
+    │   ├── init.lua                   ← entry point: require("ui")
+    │   ├── window, picker, prompt …   ← toolkit
+    │   ├── theme/ highlights.lua      ← Ui* groups, from the colourscheme
+    │   ├── messages.lua               ← notifications and message routing
+    │   ├── cmdline/ statusline/ tabline/ menu/
+    │   └── float.lua terminal.lua     ← floating windows and terminals
     └── utils/
 ```
 
@@ -159,9 +160,9 @@ Inside Neovim:
 2. `plugins` (plugin registration)
 3. `config.keymaps`
 4. `config.autocmds`
-5. `config.ui`
-6. `custom.statusline`
-7. `custom.tabline`
+5. `ui.messages`
+6. `ui.statusline`
+7. `ui.tabline`
 8. deferred `config.lsp`
 9. trigger-loaded custom modules (Explorer, LazyGit, Cmdline, etc.)
 
@@ -249,16 +250,31 @@ A custom file explorer with Git status, project pinning, and filesystem watching
   transitions. Files outside the explorer root clear the active marker without
   changing the root or opening the explorer.
 
-### `custom.cmdline`
+### `ui`
+The one place the interface lives. Features open windows, ask questions and
+offer lists through it, so they share keys, colours and layering.
+
+```lua
+local ui = require("ui")
+ui.input({ prompt = "Name: " }, function(value) end)
+ui.select(items, { prompt = "Pick:" }, function(item, index) end)
+ui.picker(items, { title = " things ", filter = true, on_select = fn, actions = { d = { fn, "delete" } } })
+ui.terminal("lazygit", { width_ratio = 0.85 })
+```
+
+`vim.ui.input` and `vim.ui.select` use the same prompts. See
+`docs/UI_CONSOLIDATION.md` for how it is laid out.
+
+### `ui.cmdline`
 Floating command line and search UI with live preview and animated transitions.
 
-### `custom.statusline` & `custom.tabline`
+### `ui.statusline` & `ui.tabline`
 Hand-rolled, high-performance UI components with component-level dirty tracking.
 
 ### `custom.terminal_manager`
 VS Code-style managed terminal panel with profiles, virtualenv detection, and sidebar list.
 
-*(See full list in `lua/custom/` for more)*
+*(See `lua/custom/`, `lua/ported/` and `lua/ui/` for the rest)*
 
 ---
 

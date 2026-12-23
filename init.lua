@@ -83,19 +83,19 @@ loader.register({
   { mod = "plugins", priority = "critical", deps = { "config.options" } },
   { mod = "config.keymaps", priority = "critical", deps = { "config.options" } },
   { mod = "config.autocmds", priority = "critical", deps = { "config.options" } },
-  { mod = "config.ui", priority = "critical", deps = { "plugins.colorscheme" } },
+  { mod = "ui.messages", priority = "critical", deps = { "plugins.colorscheme" } },
   {
-    mod = "custom.statusline",
+    mod = "ui.statusline",
     priority = "critical",
-    deps = { "config.ui", "plugins.icons" },
+    deps = { "ui.messages", "plugins.icons" },
     config = function(statusline)
       statusline.setup()
     end,
   },
   {
-    mod = "custom.tabline",
+    mod = "ui.tabline",
     priority = "critical",
-    deps = { "config.ui", "custom.statusline" },
+    deps = { "ui.messages", "ui.statusline" },
     config = function(tabline)
       tabline.setup()
     end,
@@ -136,10 +136,11 @@ loader.register({
 
   -- UI tools and editing helpers.
   {
-    mod = "custom.cmdline",
+    mod = "ui.cmdline",
     defer = true,
-    deps = { "config.ui" },
+    deps = { "ui.messages" },
     config = function(cmdline)
+      require("ui").setup() -- vim.ui.input / vim.ui.select
       -- engine = "native": Neovim runs the cmdline and we only style ui2's
       -- window, which restores c_CTRL-R, the c_CTRL-F cmdline-window, cmdline
       -- blocks for :function/:if/:for, c_CTRL-V, :s///c, 'incsearch',
@@ -179,7 +180,7 @@ loader.register({
       pack_manager.setup()
     end,
   },
-  { mod = "custom.right_menu", idle = true },
+  { mod = "ui.menu", idle = true },
 
   -- Project/Git, Explorer, Terminal.
   {

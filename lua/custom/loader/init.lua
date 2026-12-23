@@ -10,7 +10,7 @@
 --   loader.register({
 --     { mod = "custom.settings",        priority = "critical" },
 --     { mod = "custom.keymaps",         priority = "critical" },
---     { mod = "custom.ui.statusline",   defer = true,  deps = { "custom.settings" } },
+--     { mod = "ui.statusline",   defer = true,  deps = { "custom.settings" } },
 --     { mod = "custom.tools.git",       defer = true  },
 --     { mod = "custom.lsp",             event = "LspAttach"  },
 --     { mod = "custom.lang.python",     ft    = "python"     },

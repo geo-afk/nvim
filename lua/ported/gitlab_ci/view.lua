@@ -13,11 +13,11 @@
 --- first: a row is the number, the title and its labels, and at its right
 --- the state in a word and how long ago it changed. Their preview is the
 --- record's fields and its description as written.
-local canvas = require("ported.ui.canvas")
-local glyphs = require("ported.ui.glyphs")
-local items_of = require("ported.ui.items")
+local canvas = require("ui.canvas")
+local glyphs = require("ui.glyphs")
+local items_of = require("ui.items")
 local parse = require("ported.gitlab_ci.parse")
-local text = require("ported.ui.text")
+local text = require("ui.text")
 
 local M = {}
 
@@ -177,7 +177,7 @@ local function header(state, width, now)
   end
   local summary = kind and work_summary(kind, (state.work or {})[kind] or {}) or pipeline_summary(state, now)
   return {
-    canvas.fit(require("ported.ui.tabbed_panel").tab_strip(M.TABS, tab), width),
+    canvas.fit(require("ui.tabbed_panel").tab_strip(M.TABS, tab), width),
     canvas.spread(left, right, width),
     canvas.fit(canvas.row(summary), width),
     canvas.blank(),

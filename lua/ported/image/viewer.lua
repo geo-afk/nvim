@@ -24,7 +24,7 @@ end
 --- @param options table
 function M.dress(win, buf, var, options)
   if vim.w[win][var] == buf then return end
-  require("ported.ui.window").options(win, options)
+  require("ui.window").options(win, options)
   vim.w[win][var] = buf
 end
 
@@ -67,7 +67,7 @@ end
 --- `:bdelete` when there is no tab bar.
 --- @param buf integer
 function M.close(buf)
-  local ok = pcall(function() require("ported.window_manager.bar_ui").delete_buffers("this") end)
+  local ok = pcall(function() require("ui.tabline").close_buffer(buf) end)
   if not ok then pcall(vim.api.nvim_command, "bdelete " .. buf) end
 end
 

@@ -26,7 +26,7 @@
 local command = require("ported.core.command")
 local entries = require("ported.manual.entries")
 local manpath = require("ported.core.manpath")
-local picker = require("ported.ui.picker")
+local picker = require("ui.picker")
 local safe = require("ported.core.safe")
 
 local M = {}
@@ -271,7 +271,7 @@ function M.browse(query)
 
     handle = picker.open(items, {
       name = "ManPages",
-      title = require("ported.ui.title")("man"),
+      title = require("ui.title")("man"),
       prompt = "man",
       query = query or "",
       filter = true,

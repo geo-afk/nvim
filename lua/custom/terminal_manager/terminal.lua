@@ -76,7 +76,7 @@ end
 
 local function ensure_buf(t)
   if not utils.buf_ok(t.buf) then
-    t.buf = require("custom.ui.buffer").create_raw(false, false)
+    t.buf = require("ui.buffer").create_raw(false, false)
     utils.buf_opt(t.buf, "bufhidden", "hide")
   end
 end

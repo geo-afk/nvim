@@ -105,7 +105,7 @@ local function run()
 
   local other_buf = vim.fn.bufadd(file_other)
   vim.fn.bufload(other_buf)
-  require("custom.tabline").switch_to_buffer(other_buf)
+  require("ui.tabline").switch_to_buffer(other_buf)
   wait_for("tabline buffer selection should synchronize the explorer", function()
     return S.active_buf_path == file_other
   end)

@@ -50,7 +50,7 @@ function M.get(name)
 end
 
 -- ── float_term (LazyGit + any other floating terminal tool) ──────────────────
--- custom.float_term.floating already tracks {buf, win, opts} per float id.
+-- ui.float already tracks {buf, win, opts} per float id.
 -- We only add hide/restore there (see that file); this adapter just wires it
 -- into the registry and derives a label from the float's title.
 M.register({
@@ -60,11 +60,11 @@ M.register({
     -- float_term is lazy-loaded, and if it has never been triggered this window
     -- cannot be one of its floats, so require()-ing it just to ask would
     -- force-load it as a side effect of stashing something unrelated.
-    local floating = package.loaded["custom.float_term.floating"]
+    local floating = package.loaded["ui.float"]
     return floating ~= nil and floating.find_by_win(win) ~= nil
   end,
   capture = function(win, _buf)
-    local floating = require("custom.float_term.floating")
+    local floating = require("ui.float")
     local id = floating.find_by_win(win)
     local f = floating.get(id)
     return { float_id = id, title = f and f.opts and f.opts.title }
@@ -73,13 +73,13 @@ M.register({
     return meta.title or "Floating terminal"
   end,
   hide = function(_win, meta)
-    return require("custom.float_term.floating").hide(meta.float_id)
+    return require("ui.float").hide(meta.float_id)
   end,
   restore = function(meta)
-    return require("custom.float_term.floating").restore(meta.float_id)
+    return require("ui.float").restore(meta.float_id)
   end,
   terminate = function(meta)
-    require("custom.float_term.floating").close(meta.float_id)
+    require("ui.float").close(meta.float_id)
     return true
   end,
 })

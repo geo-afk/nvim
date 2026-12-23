@@ -163,7 +163,7 @@ function M.annotate(buffer)
   if not kind or not vim.api.nvim_buf_is_loaded(buffer) then return end
   vim.api.nvim_buf_clear_namespace(buffer, M.HINTS, 0, -1)
   local lines = vim.api.nvim_buf_get_lines(buffer, 0, -1, false)
-  local arrow = require("ported.ui.glyphs").get("key.up")
+  local arrow = require("ui.glyphs").get("key.up")
   for _, dep in ipairs(build.dependencies(lines, kind)) do
     M.versions(dep.group, dep.artifact, function(versions)
       if not versions or not vim.api.nvim_buf_is_valid(buffer) then return end
@@ -184,7 +184,7 @@ end
 --- @param theme table
 --- @return table[]
 function M.highlights(theme)
-  return { { "MavenCentralNewer", require("ported.ui.severity").attrs(theme, "watch") } }
+  return { { "MavenCentralNewer", require("ui.severity").attrs(theme, "watch") } }
 end
 
 -- ---------------------------------------------------------------------------
@@ -340,7 +340,7 @@ function M.add(query)
     if not text or vim.trim(text) == "" then return end
     local group, artifact, wanted = api.coordinates(text)
     if group then return add_artifact(origin, group, artifact, wanted) end
-    notify("Searching Maven Central for " .. vim.trim(text) .. require("ported.ui.glyphs").get("mark.ellipsis"))
+    notify("Searching Maven Central for " .. vim.trim(text) .. require("ui.glyphs").get("mark.ellipsis"))
     M.search(text, function(results, err)
       if not results then
         notify(err, L.ERROR)
@@ -437,7 +437,7 @@ function M.add_plugin(query)
     if not text or vim.trim(text) == "" then return end
     local id = text:match("^%s*([%w_%-]+%.[%w_.%-]+)%s*$")
     if id then return apply_plugin(origin, id) end
-    notify("Searching the Gradle Plugin Portal for " .. vim.trim(text) .. require("ported.ui.glyphs").get("mark.ellipsis"))
+    notify("Searching the Gradle Plugin Portal for " .. vim.trim(text) .. require("ui.glyphs").get("mark.ellipsis"))
     M.search_plugins(text, function(results, err)
       if not results then
         notify(err, L.ERROR)
@@ -498,7 +498,7 @@ function M.update()
         return
       end
       vim.api.nvim_buf_set_text(buffer, dep.lnum - 1, dep.from - 1, dep.lnum - 1, dep.to, { chosen })
-      notify(("%s %s %s %s%s"):format(dep.plugin or (dep.group .. ":" .. dep.artifact), dep.version, require("ported.ui.glyphs").get("key.right"),
+      notify(("%s %s %s %s%s"):format(dep.plugin or (dep.group .. ":" .. dep.artifact), dep.version, require("ui.glyphs").get("key.right"),
         chosen, dep.property and (" (" .. dep.property .. ")") or ""))
       M.annotate(buffer)
     end)
@@ -512,7 +512,7 @@ end
 M.PATTERNS = { "pom.xml", "build.gradle", "build.gradle.kts", "*.versions.toml" }
 
 function M.setup()
-  require("ported.ui.highlights").register("maven_central", M.highlights)
+  require("ui.highlights").register("maven_central", M.highlights)
   local group = vim.api.nvim_create_augroup("maven_central", { clear = true })
   vim.api.nvim_create_autocmd({ "BufReadPost", "BufWritePost" }, {
     group = group,

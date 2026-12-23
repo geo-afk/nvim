@@ -340,16 +340,16 @@ function M.symbols(query)
         column = location.range and location.range.start.character or 0,
       }
     end
-    require("ported.ui.picker").open(items, {
+    require("ui.picker").open(items, {
       name = "SpringSymbols",
-      title = require("ported.ui.title")("spring symbols", client.root_dir and vim.fs.basename(client.root_dir)),
+      title = require("ui.title")("spring symbols", client.root_dir and vim.fs.basename(client.root_dir)),
       prompt = "symbol",
       filter = true,
       empty = "the server has found no beans or routes yet",
       select_hint = "go",
       on_select = function(item)
         if item.file == "" then return end
-        require("ported.ui.window").focus_editor()
+        require("ui.window").focus_editor()
         vim.cmd({ cmd = "edit", args = { item.file }, magic = { file = false } })
         pcall(vim.api.nvim_win_set_cursor, 0, { item.line, item.column })
       end,
@@ -370,8 +370,8 @@ function M.structure()
   if not client then
     return notify("No Spring Boot language server is running: open a file of a Spring Boot project", L.WARN)
   end
-  local structure, tree = require("ported.spring_tools.structure"), require("ported.ui.tree")
-  local window, canvas = require("ported.ui.window"), require("ported.ui.canvas")
+  local structure, tree = require("ported.spring_tools.structure"), require("ui.tree")
+  local window, canvas = require("ui.window"), require("ui.canvas")
   local width = math.max(50, math.min(100, vim.o.columns - 10))
   local collapsed, nodes, entries, handle = {}, {}, {}, nil
 
@@ -418,7 +418,7 @@ function M.structure()
       end
       handle = window.panel(rows(), {
         name = "SpringStructure",
-        title = require("ported.ui.title")("spring structure", client.root_dir and vim.fs.basename(client.root_dir)),
+        title = require("ui.title")("spring structure", client.root_dir and vim.fs.basename(client.root_dir)),
         filetype = "springstructure",
         cursorline = true,
         min_width = width,

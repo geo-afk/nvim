@@ -77,7 +77,7 @@ function M.render(facts)
   local size = dims(info)
   if size then vim.list_extend(title, { { "   " }, { size, G.fact } }) end
   if info then vim.list_extend(title, { { "   " }, { info.format:upper(), G.fact } }) end
-  if facts.bytes then vim.list_extend(title, { { "   " }, { require("ported.ui.format").bytes(facts.bytes), G.muted } }) end
+  if facts.bytes then vim.list_extend(title, { { "   " }, { require("ui.format").bytes(facts.bytes), G.muted } }) end
   add(title)
 
   add({ { "" } })

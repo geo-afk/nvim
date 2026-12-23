@@ -164,7 +164,7 @@ function M.paint()
   end
   api.nvim_buf_clear_namespace(buf, PROMPT_NS, 0, -1)
 
-  local set = require("custom.ui.render").set_extmark
+  local set = require("ui.render").set_extmark
   -- Caret as inline virtual text: the query is the whole buffer line, so
   -- there is no prefix to protect from <BS> or cursor movement.
   pcall(set, buf, PROMPT_NS, 0, 0, {

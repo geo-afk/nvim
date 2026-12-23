@@ -174,7 +174,7 @@ function M.run(command, opts)
       for _, raw in ipairs(data) do
         local line = (raw or ""):gsub("\r$", "")
         if line ~= "" then
-          lines[#lines + 1] = require("ported.ui.ansi").strip(line)
+          lines[#lines + 1] = require("ui.ansi").strip(line)
           output[#output + 1] = line
           if opts.on_line then
             pcall(opts.on_line, line)

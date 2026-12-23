@@ -1,10 +1,5 @@
 -- Safely load dependencies
-local ok_pkg, pkg = pcall(require, "utils.mason-pkg")
 local ok_utils, utils = pcall(require, "utils")
-
-if not ok_pkg then
-  vim.notify("[vtsls] utils.mason-pkg not found", vim.log.levels.WARN)
-end
 
 if not ok_utils then
   vim.notify("[vtsls] utils module not found", vim.log.levels.WARN)
@@ -20,12 +15,8 @@ local function get_global_plugin_for_root(root_dir)
     return {}
   end
 
-  if not ok_pkg or not pkg.get_pkg_path then
-    return {}
-  end
-
   local ok_path, angular_ls_path =
-    pcall(pkg.get_pkg_path, "angular-language-server", "/node_modules/@angular/language-server")
+    pcall(utils.get_mason_pkg_path, "angular-language-server", "/node_modules/@angular/language-server")
 
   if not ok_path or not angular_ls_path then
     return {}

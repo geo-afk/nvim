@@ -8,9 +8,9 @@
 ---
 --- Pure: lines in, values out. An app is a value; every change returns a new
 --- one.
-local canvas = require("ported.ui.canvas")
-local glyphs = require("ported.ui.glyphs")
-local text = require("ported.ui.text")
+local canvas = require("ui.canvas")
+local glyphs = require("ui.glyphs")
+local text = require("ui.text")
 
 local M = {}
 

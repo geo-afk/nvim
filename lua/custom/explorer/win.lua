@@ -75,7 +75,7 @@ end
 -- ── Buffer ────────────────────────────────────────────────────────────────
 
 function M.make_buf()
-  local buf = require("custom.ui.buffer").create_raw(false, true)
+  local buf = require("ui.buffer").create_raw(false, true)
   pcall(api.nvim_buf_set_name, buf, "explorer://")
   local bo = vim.bo[buf]
   bo.buftype = "nofile"

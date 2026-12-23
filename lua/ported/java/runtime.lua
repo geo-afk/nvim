@@ -60,19 +60,26 @@ function M.version(executable)
 end
 local version = M.version
 
-local function add(candidates, executable)
+--- `known` is the major version when the caller has already read it, from
+--- the JDK's `release` file; asking the binary starts a JVM.
+local function add(candidates, executable, known)
   if type(executable) ~= "string" or executable == "" then return end
   if vim.fn.executable(executable) ~= 1 then return end
-  executable = vim.uv.fs_realpath(executable) or executable
+  -- `bin/java` runs on Windows, but the file is `bin/java.exe`.
+  if vim.fn.has("win32") == 1 and not executable:lower():match("%.exe$") then executable = executable .. ".exe" end
+  -- One spelling per file: Windows answers with either slash.
+  executable = vim.fs.normalize(vim.uv.fs_realpath(executable) or executable)
   -- A JDK's launcher is called java. `java` on PATH is often mise's shim,
   -- whose real file is mise itself: `mise -version` is an error (13 ms of
   -- every editor configuring jdtls) and never a JDK.
   local name = vim.fs.basename(executable)
   if name ~= "java" and name ~= "java.exe" then return end
+  -- Nor is Oracle's `javapath` launcher: a JDK keeps its java in bin/.
+  if vim.fs.basename(vim.fs.dirname(executable)) ~= "bin" then return end
   for _, candidate in ipairs(candidates) do
     if candidate.path == executable then return end
   end
-  local major = version(executable)
+  local major = known or version(executable)
   if major then
     local home = vim.fs.dirname(vim.fs.dirname(executable))
     candidates[#candidates + 1] = { path = executable, home = home, major = major, version = M.mise_version(home) }
@@ -104,7 +111,7 @@ local function discover()
   end
 
   if vim.fn.executable("mise") == 1 then
-    local mise = vim.fn.system("mise which java 2>/dev/null"):gsub("%s+$", "")
+    local mise = vim.fn.system({ "mise", "which", "java" }):gsub("%s+$", "")
     if vim.v.shell_error == 0 then add(candidates, mise) end
   end
 
@@ -120,18 +127,9 @@ local function discover()
     end
   end
 
-  local sdkman = vim.fn.expand("~/.sdkman/candidates/java/current/bin/java")
-  if vim.fn.executable(sdkman) == 1 then add(candidates, sdkman) end
-
-  if vim.fn.has("linux") == 1 then
-    for _, home in ipairs(vim.fn.glob("/usr/lib/jvm/*", false, true)) do
-      add(candidates, vim.fs.joinpath(home, "bin", "java"))
-    end
-  elseif vim.fn.has("mac") == 1 then
-    for _, executable in ipairs(vim.fn.glob(
-      "/Library/Java/JavaVirtualMachines/*/Contents/Home/bin/java", false, true)) do
-      add(candidates, executable)
-    end
+  -- The standard install folders of each system, Windows' included.
+  for _, jdk in ipairs(require("utils.java").detect_jdks()) do
+    add(candidates, jdk.java_bin, jdk.major)
   end
 
   add(candidates, vim.fn.exepath("java"))
@@ -242,7 +240,7 @@ function M.project_settings(selection)
   for _, candidate in ipairs(candidates) do
     if candidate.home then
       runtimes[#runtimes + 1] = {
-        name = "JavaSE-" .. candidate.major,
+        name = candidate.major == 8 and "JavaSE-1.8" or "JavaSE-" .. candidate.major,
         path = candidate.home,
         default = candidate.path == selection.project.path,
       }
@@ -256,6 +254,7 @@ end
 --- binary is already a different key.
 function M.reset()
   discovered = nil
+  require("utils.java").detect_jdks(true)
 end
 
 --- Add jdtls's launcher option when a newer JDK is available.

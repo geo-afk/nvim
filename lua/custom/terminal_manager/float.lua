@@ -3,7 +3,7 @@
 -- Floating-mode layout for the terminal manager.
 --------------------------------------------------------------------------------
 
-local floating = require("custom.float_term.floating")
+local floating = require("ui.float")
 local state = require("custom.terminal_manager.state")
 local utils = require("custom.terminal_manager.utils")
 
@@ -27,7 +27,7 @@ end
 
 local function ensure_buf(t)
   if not utils.buf_ok(t.buf) then
-    t.buf = require("custom.ui.buffer").create_raw(false, false)
+    t.buf = require("ui.buffer").create_raw(false, false)
     utils.buf_opt(t.buf, "bufhidden", "hide")
   end
 end

@@ -301,7 +301,7 @@ function Picker:_paint_prompt()
     return
   end
   api.nvim_buf_clear_namespace(buf, NS, 0, -1)
-  local set = require("custom.ui.render").set_extmark
+  local set = require("ui.render").set_extmark
   pcall(set, buf, NS, 0, 0, {
     virt_text = { { SEARCH_ICON, "ExplorerSearchIconActive" } },
     virt_text_pos = "inline",
@@ -365,7 +365,7 @@ function Picker:refresh()
   api.nvim_buf_set_lines(self.list_buf, 0, -1, false, lines)
   vim.bo[self.list_buf].modifiable = false
   api.nvim_buf_clear_namespace(self.list_buf, NS, 0, -1)
-  local set = require("custom.ui.render").set_extmark
+  local set = require("ui.render").set_extmark
   for _, m in ipairs(marks) do
     if m[5] then
       pcall(set, self.list_buf, NS, m[1], 0, { virt_text = m[5], virt_text_pos = "right_align", hl_mode = "combine" })

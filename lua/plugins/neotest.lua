@@ -47,7 +47,7 @@ local function root(markers)
   end
 end
 
-local status_icons = require("ported.ui.glyphs").set("status")
+local status_icons = require("ui.glyphs").set("status")
 
 neotest.setup({
   adapters = fn.compact({

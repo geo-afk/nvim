@@ -18,7 +18,7 @@
 --- The decisions are pure (registry, plan, options, anchor, hint); this file
 --- reads and writes files, runs keytool and openssl, and asks before trusting.
 local registry = require("ported.java.certs.registry")
-local plural = require("ported.ui.format").plural
+local plural = require("ui.format").plural
 local uf = require("ported.utils.file")
 local said_last = require("ported.utils.shell").last_line
 local plan = require("ported.java.certs.plan")
@@ -502,17 +502,17 @@ function M.list(root)
     return report(("%s trusts only the JDK's roots. :JavaCerts add {file} or :JavaCerts fetch {host}"):format(name(root)),
       vim.log.levels.INFO)
   end
-  require("ported.ui.picker").open(list, {
+  require("ui.picker").open(list, {
     name = "JavaCerts",
-    title = require("ported.ui.title")("java certificates", name(root)),
+    title = require("ui.title")("java certificates", name(root)),
     empty = "no certificates",
     on_select = function(item)
       local cert = parse(require("ported.cacert.pem").decode(item.entry.pem)[1])
       if not cert then return end
       local width = math.max(56, math.min(84, math.floor(vim.o.columns * 0.9) - 4))
-      require("ported.ui.window").panel(
+      require("ui.window").panel(
         require("ported.cacert.report").detail_rows(require("ported.cacert.trust").new({ cert }), cert, os.time(), width),
-        { name = "JavaCert", title = require("ported.ui.title")("certificate"), filetype = "cacert", cursorline = false })
+        { name = "JavaCert", title = require("ui.title")("certificate"), filetype = "cacert", cursorline = false })
     end,
     actions = {
       d = function(item) M.remove(item.entry.fingerprint, root) end,
