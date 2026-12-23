@@ -6,7 +6,7 @@
 --- asynchronously in the repository of the current buffer:
 ---
 ---   * `:Hotspots` / `;gH` — files ranked by revisions × complexity, the
----     complexity being the file's decision points (`complexity.formula`).
+---     complexity being the file's decision points (`forensics.decisions`).
 ---     The owner and the churn are on each row.
 ---   * `:Coupling` / `;gC` — files that change in the same commits, drawn on
 ---     `graph.panel`: around the current file when it has coupled partners,
@@ -77,8 +77,8 @@ local function measure(full)
   if M.PROSE[ft] then return nil end
   local ok, lines = pcall(vim.fn.readfile, full)
   if not ok then return nil end
-  local clean = require("ported.complexity.text").clean_lines(lines, ft)
-  return 1 + require("ported.complexity.formula").count_decision_points(table.concat(clean, "\n"), ft)
+  local clean = require("ported.utils.code_text").clean_lines(lines, ft)
+  return 1 + require("ported.forensics.decisions").count(table.concat(clean, "\n"), ft)
 end
 
 --- Decision points + 1 for each of `paths` that still exists and holds code,

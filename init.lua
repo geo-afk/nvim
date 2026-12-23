@@ -295,14 +295,6 @@ loader.register({
     end,
   },
   {
-    mod = "ported.complexity",
-    defer = true,
-    cmd = { "Complexity", "ComplexityLogic" },
-    config = function(complexity)
-      complexity.setup()
-    end,
-  },
-  {
     mod = "ported.manual",
     cmd = { "ManPages", "ManRefresh" },
     keys = { { "<leader>sM", desc = "Search man pages" } },

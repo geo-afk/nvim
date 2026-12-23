@@ -82,17 +82,12 @@ M.ICON = {
   recording = { nerd = "\u{f111}", unicode = "\u{25cf}", ascii = "o" },
   -- A live server running: a globe, because what it serves is a page.
   live = { nerd = "\u{f0ac}", unicode = "\u{25c9}", ascii = "~" },
-  -- Two annotations that drew an emoji. `complexity` reads how tangled a
-  -- function is and drew 🧠; `dep_size` weighs a dependency and drew 📦.
-  -- Both are two cells wide in every terminal that draws them at all, in a
-  -- field built for one — the same thing `⚓` was doing in the certificate
-  -- report — and neither had any fallback, so an unpatched or non-colour
-  -- terminal got a replacement box on every annotated line.
-  --
-  -- The crosshatched square is dense, which is what a complexity reading
-  -- measures; the filled hexagon is a solid lump, which is what a dependency
-  -- weighs. The nerd drawings are FontAwesome's sitemap and archive.
-  complexity = { nerd = "\u{f0e8}", unicode = "\u{25a9}", ascii = "C" },
+  -- `dep_size` weighs a dependency and drew 📦, two cells wide in every
+  -- terminal that draws it at all, in a field built for one — the same thing
+  -- `⚓` was doing in the certificate report — with no fallback, so an
+  -- unpatched or non-colour terminal got a replacement box on every
+  -- annotated line. The filled hexagon is a solid lump, which is what a
+  -- dependency weighs; the nerd drawing is FontAwesome's archive.
   package = { nerd = "\u{f187}", unicode = "\u{2b22}", ascii = "P" },
   -- Where a remote editor runs (`lua/remote/`). The badge's is the two
   -- facing arrows VS Code's remote indicator made familiar; the kinds are
@@ -234,8 +229,7 @@ M.TREE = {
 --- Measurements drawn as a length rather than as a number.
 ---
 --- Two shapes because they say two different things. `bar_*` is a block bar,
---- which reads as a quantity — `dep_size` and `complexity` draw a function's
---- rating with it. `gauge_*` is a line, heavy for what is done and dotted for
+--- which reads as a quantity — `dep_size` drew a dependency's rating with it. `gauge_*` is a line, heavy for what is done and dotted for
 --- what is not, which reads as progress through something with an end.
 M.METER = {
   bar_full = { unicode = "\u{2588}", ascii = "#" },

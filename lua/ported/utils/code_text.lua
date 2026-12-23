@@ -1,21 +1,22 @@
---- complexity/text.lua
---- Pure lexical helper shared by the parser and formula: neutralise the
---- interior of string literals before any keyword-pattern scan runs.
---- Without this, a decision-point count or a keyword block-end search
---- cannot tell `if` the real keyword from `"if"` the four characters
---- sitting inside a string of embedded shell/Python/JSON/prose text — and
---- `end`-less prose inside a string can push a keyword block scanner's
---- depth counter positive for the rest of the file, merging every
---- following function into one enormous false span.
+--- utils/code_text.lua
+--- Pure lexical helper: neutralise the interior of string literals and
+--- comments before any keyword-pattern scan runs. Without this, a
+--- decision-point count or a keyword block-end search cannot tell `if` the
+--- real keyword from `"if"` the four characters sitting inside a string of
+--- embedded shell/Python/JSON/prose text — and `end`-less prose inside a
+--- string can push a keyword block scanner's depth counter positive for the
+--- rest of the file, merging every following function into one enormous
+--- false span.
+---
+--- Read by `forensics.decisions`, which counts a file's branches.
 local M = {}
 
 --- Blank the interior of every '...'/"..." literal on `line`, keeping the
 --- quotes and any non-string text exactly where they were. Handles
 --- backslash-escaped quotes via Lua's standard balanced-string pattern, so
 --- an escaped quote inside the literal never reads as its closing
---- delimiter. Language-agnostic — like formula.tokenize, any quote is
---- treated as a string start, since this module carries no per-language
---- grammar.
+--- delimiter. Language-agnostic: any quote is treated as a string start,
+--- since this module carries no per-language grammar.
 --- @param line string
 --- @return string
 function M.mask_strings(line)
@@ -76,7 +77,7 @@ function M.mask_lines(lines)
 end
 
 --- What each filetype's comments and multi-line literals look like, for the
---- languages complexity.parsers knows how to scan. `line` lists line-comment
+--- languages this module knows how to scan. `line` lists line-comment
 --- markers; `block` is a `/* */`-style pair; `long_bracket` is Lua's
 --- `[[ ]]` / `[==[ ]==]` (and `--` in front of one makes it a comment);
 --- `triple` is Python/Kotlin `"""`/`'''`; `backtick` is a JS template or a Go
@@ -97,28 +98,6 @@ local SYNTAX = {
 for _, ft in ipairs({ "javascript", "javascriptreact", "typescript", "typescriptreact",
   "js", "jsx", "mjs", "cjs", "ts", "tsx" }) do
   SYNTAX[ft] = JS_LIKE
-end
-
---- The first line-comment marker of a filetype (`--`, `#`, `//`).
---- @param ft string
---- @return string|nil
-function M.line_comment_prefix(ft)
-  local syntax = SYNTAX[ft]
-  return syntax and syntax.line[1] or nil
-end
-
---- Cut `line` at the first *unmasked* occurrence of `prefix`. Call only on
---- an already-mask_strings'd line — a prefix that only appears inside a
---- (now-neutralised) string literal must not be read as a real comment.
---- A nil/absent `prefix` (unknown filetype) is a no-op.
---- @param line string
---- @param prefix string|nil
---- @return string
-function M.strip_line_comment(line, prefix)
-  if not prefix then return line end
-  local at = line:find(prefix, 1, true)
-  if not at then return line end
-  return line:sub(1, at - 1)
 end
 
 --- Characters that can begin a string or a comment in any known syntax; the
