@@ -97,8 +97,10 @@ end
 --- @param candidates table[]  the JDKs whose bin directories are not wanted
 --- @param resolve (fun(path: string): string)|nil  a directory's real path, so
 ---   mise's alias (`temurin-17/bin`) is known as the directory it names
+--- @param delimiter string|nil  what separates PATH's entries; this machine's
 --- @return table<string, string>
-function M.environment(choice, path, candidates, resolve)
+function M.environment(choice, path, candidates, resolve, delimiter)
+  delimiter = delimiter or require("ported.utils.platform").path_delimiter()
   resolve = resolve or function(entry) return entry end
   local bin = choice.home .. "/bin"
   local other = { [resolve(bin)] = true }
@@ -106,10 +108,10 @@ function M.environment(choice, path, candidates, resolve)
     if candidate.home then other[resolve(candidate.home .. "/bin")] = true end
   end
   local entries = { bin }
-  for entry in (path or ""):gmatch("[^:]+") do
+  for entry in (path or ""):gmatch("[^" .. delimiter .. "]+") do
     if not other[resolve(entry)] then entries[#entries + 1] = entry end
   end
-  return { JAVA_HOME = choice.home, PATH = table.concat(entries, ":"), MISE_JAVA_VERSION = choice.version }
+  return { JAVA_HOME = choice.home, PATH = table.concat(entries, delimiter), MISE_JAVA_VERSION = choice.version }
 end
 
 --- Nil when some JDK can run the language server; otherwise what is there.

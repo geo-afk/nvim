@@ -12,6 +12,19 @@ end
 
 gotools.setup()
 
+-- gotools runs tests through neotest and looks for it first.  That is the
+-- moment to load it: doing so with every Go file costs 170 ms.
+do
+  local ok_testing, testing = pcall(require, "gotools.testing")
+  if ok_testing and testing.missing_plugins then
+    local missing_plugins = testing.missing_plugins
+    testing.missing_plugins = function()
+      require("custom.loader").load("plugins.neotest", { trigger = "gotools" })
+      return missing_plugins()
+    end
+  end
+end
+
 local function setup_go_keymaps(buf)
   local ok_mods, modules = pcall(require, "custom.loader.modules")
   if not ok_mods then
