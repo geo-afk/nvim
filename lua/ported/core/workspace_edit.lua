@@ -19,9 +19,9 @@
 --- boundary.
 local M = {}
 
-local window = require("ported.ui.window")
+local window = require("ui.window")
 local buffers = require("ported.utils.buffers")
-local geometry = require("ported.ui.geometry")
+local geometry = require("ui.geometry")
 
 M.DISCARDED = "Discarded in the preview"
 

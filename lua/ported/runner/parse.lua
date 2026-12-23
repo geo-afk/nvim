@@ -8,10 +8,10 @@
 --- Severity is a bitmask rather than a name: a view that wants "errors and
 --- warnings only" passes one integer instead of a predicate, and levels
 --- compare by magnitude, which is what "the worst thing on this line" means.
-local ansi = require('ported.ui.ansi')
+local ansi = require('ui.ansi')
 local bit = require('bit')
 local logline = require('ported.runner.logline')
-local text = require('ported.ui.text')
+local text = require('ui.text')
 local native_frame = require('ported.core.native_frame')
 
 --- The shells that report on what they ran as `sh: line N: …`.

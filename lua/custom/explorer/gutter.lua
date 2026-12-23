@@ -38,7 +38,7 @@ function M.paint()
   local stats = S.git_stats or {}
   local diag_dir = S.diag_dir or {}
   local marks = S.marks or {}
-  local set = require("custom.ui.render").set_extmark
+  local set = require("ui.render").set_extmark
 
   for i, item in ipairs(S.items) do
     local path = item.path

@@ -1,15 +1,15 @@
 -- =============================================================================
 -- glow.lua — Charmbracelet Glow integration for Neovim (Redesigned)
 -- =============================================================================
--- Uses custom.float_term for robust terminal handling and custom.ui for inputs.
+-- Uses ui.terminal for robust terminal handling and ui for inputs.
 -- =============================================================================
 
 local M = {}
 
 -- ─── Dependencies ────────────────────────────────────────────────────────────
 
-local term = require("custom.float_term.term")
-local ui = require("custom.ui")
+local term = require("ui.terminal")
+local ui = require("ui")
 
 -- ─── Configuration ───────────────────────────────────────────────────────────
 
@@ -105,7 +105,7 @@ local function build_cmd(extra)
   return cmd
 end
 
---- Internal runner that uses float_term.
+--- Internal runner that uses ui.terminal.
 local function run_glow(args, opts)
   if not glow_available() then
     notify_missing()
@@ -172,9 +172,7 @@ end
 --- Prompt for a URL and preview it.
 function M.preview_url()
   ui.input({
-    prompt = " Glow URL: ",
-    title = " 󱗞 Open Markdown URL ",
-    placeholder = "https://github.com/...",
+    prompt = "󱗞 Markdown URL:",
   }, function(url)
     if url and url ~= "" then
       run_glow(url, { title = "󱗞 Glow: " .. url })

@@ -54,8 +54,8 @@ local notify = function(message, level)
   require("ported.errors").report("GitLab", message, level or vim.log.levels.INFO)
 end
 
-local function window() return require("ported.ui.window") end
-local function title(...) return require("ported.ui.title")(...) end
+local function window() return require("ui.window") end
+local function title(...) return require("ui.title")(...) end
 local function valid(handle) return handle and vim.api.nvim_win_is_valid(handle.window) end
 
 ---@type table|nil
@@ -156,7 +156,7 @@ end
 
 --- Cursor, selection, redraw, tabs, filter and close: the part every tabbed
 --- panel does alike. The work tabs share one set of keys.
-local ctl = require("ported.ui.tabbed_panel").controller({
+local ctl = require("ui.tabbed_panel").controller({
   panel = function() return panel end,
   view = view,
   rows = function(p) return view.rows(p.state, p.rects.list.width, M._now()) end,
@@ -248,7 +248,7 @@ function M.preview()
 end
 
 local function preview_soon()
-  preview_timer = require("ported.ui.tabbed_panel").debounce(preview_timer, M.PREVIEW_DEBOUNCE, function() M.preview() end)
+  preview_timer = require("ui.tabbed_panel").debounce(preview_timer, M.PREVIEW_DEBOUNCE, function() M.preview() end)
 end
 
 M._render = render
@@ -357,7 +357,7 @@ local function act(call, key, verb, success, explain)
   end)
 end
 
-local function confirm(...) return require("ported.ui.tabbed_panel").confirm(...) end
+local function confirm(...) return require("ui.tabbed_panel").confirm(...) end
 
 --- The panel and the item under its cursor; nil when either is missing.
 local function under_cursor()
@@ -467,7 +467,7 @@ function M.log()
   -- Read again each time: a log opened before may have grown since.
   vim.bo[buffer].modifiable = true
   vim.api.nvim_buf_set_lines(buffer, 0, -1, false, { "loading the log of " .. job.name .. "…" })
-  require("ported.window_manager").open_tab(buffer)
+  require("ui.place").open_tab(buffer)
   vim.keymap.set("n", "q", "<Cmd>tabclose<CR>", { buffer = buffer, nowait = true, desc = "Close the log" })
   ask(api.trace(current.project, job.id), function(answer)
     if not vim.api.nvim_buf_is_valid(buffer) then return end
@@ -582,7 +582,7 @@ function M.delete(opts)
       function(answer) return work.explain("delete", answer, {}) end)
   end
   if opts and opts.typed then return go(opts.typed) end
-  require("ported.ui.prompt").open({
+  require("ui.prompt").open({
     prompt = ("delete %s for good — GitLab keeps no copy. Type %d to confirm (c closes it instead)"):format(
       ref_of(r), r.iid) }, go)
 end
@@ -628,7 +628,7 @@ function M.search(value)
   if value then return with(value) end
   local p, kind = panel, tab_kind()
   if not (p and kind) then return end
-  require("ported.ui.prompt").open({ prompt = "search " .. NOUN[kind] .. "s", default = p.state.work[kind].search or "" },
+  require("ui.prompt").open({ prompt = "search " .. NOUN[kind] .. "s", default = p.state.work[kind].search or "" },
     with)
 end
 
@@ -694,7 +694,7 @@ local function find_ids(current, needs, done)
   end)
 end
 
-local function form_buffer() return require("ported.ui.form_buffer") end
+local function form_buffer() return require("ui.form_buffer") end
 
 -- `:w` in an edit form, as steps over one `write`: `{ current, kind, old,
 -- plan, handle, entry }`. The text's own mistakes come back at once
@@ -933,7 +933,7 @@ function M.open(opts)
     R = { function() M.refresh() end, "refresh" },
     T = { function() M.store_token() end, "token" },
   }
-  global = vim.tbl_extend("keep", global, require("ported.ui.tabbed_panel").keys(function() return panel end, {
+  global = vim.tbl_extend("keep", global, require("ui.tabbed_panel").keys(function() return panel end, {
     cycle = function(step_by) cycle(step_by) end,
     scroll = scroll,
     preview = "scroll preview",
@@ -941,7 +941,7 @@ function M.open(opts)
     taken = global,
   }))
 
-  local tabbed = require("ported.ui.tabbed_panel")
+  local tabbed = require("ui.tabbed_panel")
   -- The bar is as tall as the tallest tab's keys need, so it never jumps.
   local bar_width = tabbed.layout(M.LIST_SHARE, 1).bar.width
   local bar_height = 1
@@ -975,7 +975,7 @@ function M.open(opts)
     group = group, buffer = list.buffer, desc = "Show the pipeline or job under the cursor",
     callback = function() preview_soon() end,
   })
-  require("ported.ui.resize").follow("gitlab panel", function()
+  require("ui.resize").follow("gitlab panel", function()
     if panel then M.open({ cwd = panel.cwd, poll = panel.poll, tab = panel.state.tab }) end
   end)
 

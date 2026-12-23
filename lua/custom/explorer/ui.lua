@@ -97,7 +97,7 @@ local function prompt_float(opts)
     editor_w - 8
   )
 
-  local buf = require("custom.ui.buffer").create_raw(false, true)
+  local buf = require("ui.buffer").create_raw(false, true)
   set_buf_option(buf, "buftype", "prompt")
   set_buf_option(buf, "bufhidden", "wipe")
   set_buf_option(buf, "swapfile", false)
@@ -122,7 +122,7 @@ local function prompt_float(opts)
       col = math.max(0, math.floor((editor_w - width) / 2)),
     }
   end
-  local win = require("custom.ui.window").open_raw(
+  local win = require("ui.window").open_raw(
     buf,
     true,
     vim.tbl_extend("force", placement, {
@@ -317,13 +317,13 @@ local function open_text_popup(opts)
   end
   local height = clamp(#lines, 1, editor_h - 6)
 
-  local buf = require("custom.ui.buffer").create_raw(false, true)
+  local buf = require("ui.buffer").create_raw(false, true)
   api.nvim_buf_set_lines(buf, 0, -1, false, lines)
   set_buf_option(buf, "bufhidden", "wipe")
   set_buf_option(buf, "modifiable", false)
   set_buf_option(buf, "filetype", opts.filetype or "explorer_popup")
 
-  local win = require("custom.ui.window").open_raw(
+  local win = require("ui.window").open_raw(
     buf,
     true,
     vim.tbl_extend("force", beside_sidebar(width, height), {
@@ -365,7 +365,7 @@ local function open_text_popup(opts)
       if hl.col_end and hl.col_end >= 0 then
         extmark.end_col = hl.col_end
       end
-      pcall(require("custom.ui.render").set_extmark, buf, ns, hl.row, hl.col_start, extmark)
+      pcall(require("ui.render").set_extmark, buf, ns, hl.row, hl.col_start, extmark)
     end
   end
 

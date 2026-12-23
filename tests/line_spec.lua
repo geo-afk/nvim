@@ -31,8 +31,8 @@ vim.o.lines, vim.o.columns = 40, 160
 -- not pcall, so one rejected event name aborted the rest of setup.
 -- ---------------------------------------------------------------------------
 
-local statusline = require("custom.statusline")
-local tabline = require("custom.tabline")
+local statusline = require("ui.statusline")
+local tabline = require("ui.tabline")
 
 do
   local ok, err = pcall(statusline.setup)
@@ -54,7 +54,7 @@ do
   end
 
   local pattern = "(nvim_create_autocmd|nvim_utils%.autocmd|utils%.autocmd)"
-  local roots = { "lua/custom/statusline", "lua/custom/tabline" }
+  local roots = { "lua/ui/statusline", "lua/ui/tabline" }
   local checked, bad = 0, {}
 
   local function scan(path)
@@ -130,7 +130,7 @@ end
 -- ---------------------------------------------------------------------------
 
 do
-  local render = require("custom.tabline.render")
+  local render = require("ui.tabline.render")
   local real = render.render
   render.render = function()
     error("induced failure")
@@ -141,7 +141,7 @@ do
   assert_ok(type(result) == "string", "tabline.render() must still return a string")
   assert_ok(result:find("error", 1, true) ~= nil, "the failure should be visible in the tabline, not silent")
 
-  local builder = require("custom.statusline.builder")
+  local builder = require("ui.statusline.builder")
   local rb = builder.render
   builder.render = function()
     error("induced failure")
@@ -160,7 +160,7 @@ end
 
 do
   local BUDGET_MS = 5
-  local builder = require("custom.statusline.builder")
+  local builder = require("ui.statusline.builder")
   local win = vim.api.nvim_get_current_win()
 
   local function ms(fn, n)
@@ -213,7 +213,7 @@ do
     return real_popen(...)
   end
 
-  local builder = require("custom.statusline.builder")
+  local builder = require("ui.statusline.builder")
   builder.mark_dirty_all()
   builder.render(vim.api.nvim_get_current_win())
   tabline.render()
@@ -225,9 +225,9 @@ end
 -- ---------------------------------------------------------------------------
 -- ui2 config keys must still be accepted by THIS Neovim
 --
--- lua/config/ui.lua passed msg.cmd.height and msg.msg.timeout, both removed in
--- 0.13.  ui2.enable() raises on either, which took config.ui down and with it
--- custom.cmdline (declared as a dependency), so the cmdline subsystem stopped
+-- lua/ui/messages.lua passed msg.cmd.height and msg.msg.timeout, both removed in
+-- 0.13.  ui2.enable() raises on either, which took ui.messages down and with it
+-- ui.cmdline (declared as a dependency), so the cmdline subsystem stopped
 -- loading entirely.  The autocmd-event check above guards the sibling class;
 -- this guards this one.
 -- ---------------------------------------------------------------------------
@@ -235,15 +235,15 @@ end
 do
   local ok_ui2, ui2 = pcall(require, "vim._core.ui2")
   if ok_ui2 and type(ui2) == "table" and type(ui2.enable) == "function" then
-    -- Re-apply exactly what config/ui.lua applies, and require it not to raise.
-    local src = io.open("lua/config/ui.lua", "r")
-    assert_ok(src ~= nil, "lua/config/ui.lua must be readable")
+    -- Re-apply exactly what ui/messages.lua applies, and require it not to raise.
+    local src = io.open("lua/ui/messages.lua", "r")
+    assert_ok(src ~= nil, "lua/ui/messages.lua must be readable")
     local body = src:read("*a")
     src:close()
 
     -- %b() must begin AT the "(", so capture the whole balanced group.
     local call = body:match("ui2%.enable(%b())")
-    assert_ok(call ~= nil, "the ui2.enable() call must be findable in lua/config/ui.lua")
+    assert_ok(call ~= nil, "the ui2.enable() call must be findable in lua/ui/messages.lua")
 
     local chunk, err = loadstring and loadstring("return " .. call) or load("return " .. call)
     assert_ok(chunk ~= nil, "the ui2.enable() argument must parse: " .. tostring(err))
@@ -256,7 +256,7 @@ do
       "ui2.enable() rejects a key this config passes -- it was removed upstream: " .. tostring(enable_err)
     )
 
-    -- and 'messagesopt' must accept what config/ui.lua sets
+    -- and 'messagesopt' must accept what ui/messages.lua sets
     local mopt = body:match('vim%.o%.messagesopt%s*=%s*"([^"]+)"')
     if mopt then
       local saved = vim.o.messagesopt

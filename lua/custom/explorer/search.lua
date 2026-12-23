@@ -111,7 +111,7 @@ local function paint_match_layer()
   -- active and kept filters alike); only the result cursor lives here.
   local idx = S._search_cursor
   if idx and idx >= 1 and idx <= #S.items then
-    pcall(require("custom.ui.render").set_extmark, buf, S.match_ns, search_ui.row_for_item(idx), 0, {
+    pcall(require("ui.render").set_extmark, buf, S.match_ns, search_ui.row_for_item(idx), 0, {
       end_col = -1,
       hl_group = "ExplorerSearchCursor",
       hl_eol = true,

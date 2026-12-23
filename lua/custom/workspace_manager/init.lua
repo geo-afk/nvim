@@ -38,7 +38,7 @@
 --   state.lua       MRU registry
 --   providers.lua   per-UI-kind adapters (detect/capture/hide/restore)
 --   actions.lua     stash/restore/toggle/terminate/remove/rename
---   picker.lua      stashed-windows picker (custom.ui)
+--   picker.lua      stashed-windows picker (ui)
 --   commands.lua    keymaps + :Workspace* commands
 --------------------------------------------------------------------------------
 local M = {}
@@ -65,7 +65,7 @@ function M.list()
 end
 
 --- Number of currently stashed items — cheap, safe to poll from a statusline
---- component (e.g. `custom.tabline`/`custom.statusline`) without coupling
+--- component (e.g. `ui.tabline`/`ui.statusline`) without coupling
 --- either module to this one.
 function M.count()
   return state.count()

@@ -149,13 +149,13 @@ function M.restore(path, version)
     vim.uv.fs_close(fd)
     if wrote ~= #text then return false, failed or "the disk is full" end
     if text:find("%z") then return true end
-    require("ported.finder").jump({ path = path }, "edit")
+    require("ui.finder").jump({ path = path }, "edit")
     return true
   end
   if text:find("%z") then return false, "a binary file is put back only where it is gone: move this one first" end
   M.keep(path, "restore")
   local buffer = vim.fn.bufadd(path)
-  require("ported.finder").jump({ path = path, buffer = vim.api.nvim_buf_is_loaded(buffer) and buffer or nil }, "edit")
+  require("ui.finder").jump({ path = path, buffer = vim.api.nvim_buf_is_loaded(buffer) and buffer or nil }, "edit")
   buffer = vim.api.nvim_get_current_buf()
   if not vim.bo[buffer].modifiable then return false, "this buffer cannot be changed" end
   -- Writing 'undolevels' ends the undo step: one `u` takes back this alone.
@@ -185,7 +185,7 @@ local function preview(path, version)
   return { lines = vim.split(diff, "\n", { plain = true, trimempty = true }), filetype = "diff", key = "history:" .. version.hash }
 end
 
-local function ago(time) return require("ported.ui.format").relative_time(math.max(0, os.time() - time)) end
+local function ago(time) return require("ui.format").relative_time(math.max(0, os.time() - time)) end
 
 --- `;zh`: this file's versions, newest first.
 --- @param opts table|nil  { path, query }
@@ -199,13 +199,13 @@ function M.file(opts)
     local version = versions[index]
     items[#items + 1] = {
       label = os.date("%Y-%m-%d %H:%M:%S", version.time),
-      detail = ("%s · %s · %s"):format(ago(version.time), version.why, require("ported.ui.format").bytes(version.size)),
+      detail = ("%s · %s · %s"):format(ago(version.time), version.why, require("ui.format").bytes(version.size)),
       version = version,
     }
   end
-  return require("ported.finder").open(items, {
+  return require("ui.finder").open(items, {
     name = "FinderHistory",
-    title = require("ported.ui.title")("history", vim.fs.basename(path)),
+    title = require("ui.title")("history", vim.fs.basename(path)),
     prompt = "version",
     query = opts.query,
     empty = "no versions of this file yet",
@@ -225,7 +225,7 @@ end
 --- @param opts table|nil  { root, query }
 function M.project(opts)
   opts = opts or {}
-  local root = vim.fs.normalize(opts.root or require("ported.finder").root())
+  local root = vim.fs.normalize(opts.root or require("ui.finder").root())
   root = vim.uv.fs_realpath(root) or root
   local items = {}
   for path, versions in pairs(store.all()) do
@@ -235,7 +235,7 @@ function M.project(opts)
       local newest = versions[#versions].time
       items[#items + 1] = {
         label = path:sub(#root + 2), label_kind = "path", path = path, gone = gone, newest = newest,
-        detail = ("%s%s · %s"):format(gone and "deleted · " or "", require("ported.ui.format").plural(#versions, "version"), ago(newest)),
+        detail = ("%s%s · %s"):format(gone and "deleted · " or "", require("ui.format").plural(#versions, "version"), ago(newest)),
       }
     end
   end
@@ -244,9 +244,9 @@ function M.project(opts)
     if a.newest ~= b.newest then return a.newest > b.newest end
     return a.path < b.path
   end)
-  return require("ported.finder").open(items, {
+  return require("ui.finder").open(items, {
     name = "FinderHistoryProject",
-    title = require("ported.ui.title")("history", vim.fs.basename(root)),
+    title = require("ui.title")("history", vim.fs.basename(root)),
     prompt = "file",
     query = opts.query,
     empty = "no versions of files here yet",
@@ -266,8 +266,8 @@ function M.purge(path)
   path = vim.uv.fs_realpath(path) or path
   local count = #store.versions(path)
   if count == 0 then return notify("no versions of this file") end
-  local question = ("forget %s of %s? they cannot be got back"):format(require("ported.ui.format").plural(count, "version"), vim.fs.basename(path))
-  require("ported.ui.prompt").select({ "forget", "keep" }, { prompt = question }, function(choice)
+  local question = ("forget %s of %s? they cannot be got back"):format(require("ui.format").plural(count, "version"), vim.fs.basename(path))
+  require("ui.prompt").select({ "forget", "keep" }, { prompt = question }, function(choice)
     if choice ~= "forget" then return end
     store.purge(path)
     seen[path] = nil

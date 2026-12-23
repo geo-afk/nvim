@@ -22,13 +22,13 @@
 local analyse = require("ported.log.analyse")
 local bit = require("bit")
 local bitset = require("ported.utils.bitset")
-local canvas = require("ported.ui.canvas")
+local canvas = require("ui.canvas")
 local command = require("ported.core.command")
 local format = require("ported.log.format")
 local level = require("ported.log.level")
 local safe = require("ported.core.safe")
-local text = require("ported.ui.text")
-local window = require("ported.ui.window")
+local text = require("ui.text")
+local window = require("ui.window")
 
 local M = {}
 
@@ -67,8 +67,8 @@ M.GROUPS = {
 --- @param theme table
 --- @return table[]
 function M.highlights(theme)
-  local t = require("ported.theme.vocab").tokens(theme)
-  local contrast = require("ported.theme.contrast")
+  local t = require("ui.theme.vocab").tokens(theme)
+  local contrast = require("ui.theme.contrast")
   return {
     { M.GROUPS[level.TRACE], { fg = t.fg_faint } },
     { M.GROUPS[level.DEBUG], { fg = t.comment } },
@@ -248,7 +248,7 @@ function M.show_summary(buffer)
 
   local fitted = {}
   for position, value in ipairs(rows) do fitted[position] = canvas.fit(value, width) end
-  window.panel(fitted, { name = "LogSummary", title = require("ported.ui.title")("log"), filetype = "logsummary" })
+  window.panel(fitted, { name = "LogSummary", title = require("ui.title")("log"), filetype = "logsummary" })
 end
 
 -- ---------------------------------------------------------------------------
@@ -275,9 +275,9 @@ function M.show_patterns(buffer)
     }
   end
 
-  require("ported.ui.picker").open(items, {
+  require("ui.picker").open(items, {
     name = "LogPatterns",
-    title = require("ported.ui.title")("log", #parsed.records .. " lines", #clusters .. " patterns"),
+    title = require("ui.title")("log", #parsed.records .. " lines", #clusters .. " patterns"),
     prompt = "pattern",
     filter = true,
     empty = "no pattern matches",
@@ -409,7 +409,7 @@ local function attach_if_it_reads_as_a_log(buffer)
 end
 
 function M.setup()
-  require("ported.ui.highlights").register("log", M.highlights)
+  require("ui.highlights").register("log", M.highlights)
 
   command.register({
     {

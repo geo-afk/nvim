@@ -7,7 +7,7 @@
 --- report drawing them); this file reads files, asks openssl about signatures,
 --- and opens windows.
 local later = require("ported.core.later")
-local plural = require("ported.ui.format").plural
+local plural = require("ui.format").plural
 local command = require("ported.core.command")
 local openssl = require("ported.cacert.openssl")
 local report = later.require("ported.cacert.report")
@@ -73,15 +73,15 @@ function M.check(chain_path, bundle_path)
 end
 
 function M.close()
-  if panel then require("ported.ui.window").close(panel.window) end
+  if panel then require("ui.window").close(panel.window) end
   panel = nil
 end
 
 local function open_panel(rows, name, title)
   M.close()
-  panel = require("ported.ui.window").panel(rows, {
+  panel = require("ui.window").panel(rows, {
     name = name,
-    title = require("ported.ui.title")(title),
+    title = require("ui.title")(title),
     filetype = "cacert",
     cursorline = false,
     on_close = function() panel = nil end,
@@ -112,9 +112,9 @@ function M.list(bundle_path)
 
   local now = os.time()
   local summary = report.summary(store, now)
-  require("ported.ui.picker").open(report.items(store, now), {
+  require("ui.picker").open(report.items(store, now), {
     name = "CaCerts",
-    title = require("ported.ui.title")("ca certificates", summary),
+    title = require("ui.title")("ca certificates", summary),
     prompt = "certificate",
     filter = true,
     empty = "no certificate matches",

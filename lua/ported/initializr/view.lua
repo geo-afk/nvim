@@ -6,11 +6,11 @@
 ---
 --- Problems are drawn on the line they are about rather than collected at
 --- the bottom: a refused artifact name is read where the artifact name is.
-local canvas = require("ported.ui.canvas")
+local canvas = require("ui.canvas")
 local form = require("ported.initializr.form")
-local glyphs = require("ported.ui.glyphs")
+local glyphs = require("ui.glyphs")
 local metadata = require("ported.initializr.metadata")
-local text = require("ported.ui.text")
+local text = require("ui.text")
 
 local M = {}
 

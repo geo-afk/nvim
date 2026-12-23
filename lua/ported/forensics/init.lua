@@ -149,9 +149,9 @@ function M.hotspots()
     end
     M.complexity_of(top, most_changed(stats, M.MEASURED), function(measured)
       local items = M.hotspot_items(top, stats, analysis.hotspots(stats, measured))
-      require("ported.ui.picker").open(items, {
+      require("ui.picker").open(items, {
         name = "Hotspots",
-        title = require("ported.ui.title")("hotspots", vim.fs.basename(top), #items),
+        title = require("ui.title")("hotspots", vim.fs.basename(top), #items),
         prompt = "file",
         filter = true,
         empty = "no file matches",
@@ -188,8 +188,8 @@ function M.coupling()
   if not top then return M.notify("not inside a git repository", vim.log.levels.WARN) end
   M.coupling_graph(top, file, function(graph, why)
     if not graph then return M.notify(why, vim.log.levels.INFO) end
-    local color, link = require("ported.graph.panel").rainbow()
-    require("ported.graph.panel").open({
+    local color, link = require("ui.graph").rainbow()
+    require("ui.graph").open({
       graph = graph, mode = "graph", name = "Coupling", color = color, link = link,
       title = { "changes together", vim.fs.basename(top) },
       describe = function(node) return node.label .. "  " .. (node.detail or "") end,

@@ -8,14 +8,14 @@
 --  capture interactive TUI output directly via vim.system(), the standard
 --  integration technique is:
 --
---    1. Write selected entries to a temp file via `tv --output <path>`.
---    2. Open tv in a full-screen floating terminal (using custom.float_term).
+--    1. Redirect tv's stdout, where it prints what was chosen, to a temp file.
+--    2. Open tv in a full-screen floating terminal (using ui.terminal).
 --    3. On process exit, read the temp file, pass entries to the channel action.
 --    4. Clean up the temp file.
 --
 --  Channel Picker
 --  ──────────────
---  `M.open_picker()` renders a custom.ui.picker floating window listing all
+--  `M.open_picker()` renders a ui.picker floating window listing all
 --  registered channels. Selecting one launches `M.open(channel_name)`.
 --
 --  Public API
@@ -43,15 +43,11 @@ local M = {}
 -- ─── Lazy-loaded dependencies ─────────────────────────────────────────────────
 
 local function get_term()
-  local ok, term = pcall(require, "custom.float_term.term")
+  local ok, term = pcall(require, "ui.terminal")
   if not ok then
-    error("[tv] custom.float_term.term is required but not found")
+    error("[tv] ui.terminal is required but not found")
   end
   return term
-end
-
-local function get_ui()
-  return require("custom.ui")
 end
 
 -- ─── Module state ─────────────────────────────────────────────────────────────
@@ -94,6 +90,30 @@ end
 
 -- ─── Core: launch tv ─────────────────────────────────────────────────────────
 
+--- With nothing matching, tv answers with the query itself, which a history
+--- channel would then run.  Marked entries tell the two apart.
+local MARK = "tv:"
+
+--- `tv <channel>` with its answer in `output`.
+---
+--- tv draws on stderr and prints what was chosen on stdout, so redirecting
+--- stdout leaves the interface in the terminal and only the answer in the file.
+---@param binary string
+---@param channel string
+---@param output string
+---@param mark boolean?  put MARK before each entry
+---@return string[]
+function M.command(binary, channel, output, mark)
+  local tv = { binary, channel }
+  if mark then
+    vim.list_extend(tv, { "--source-output", MARK .. "{}" })
+  end
+  if vim.fn.has("win32") == 1 then
+    return vim.list_extend(vim.list_extend({ "cmd", "/c" }, tv), { ">", output })
+  end
+  return vim.list_extend({ "sh", "-c", 'out=$1; shift; exec "$@" >"$out"', "tv", output }, tv)
+end
+
 --- Launch the television TUI for the given channel, read its output, and
 --- dispatch the appropriate action handler.
 ---
@@ -114,112 +134,70 @@ function M.open(channel_name, opts)
   local action = opts.action or ch.action or function() end
   local title = opts.title or (ch.icon and (ch.icon .. "  " .. (ch.label or channel_name)) or channel_name)
 
-  -- Build command without --output
-  local cmd = { config.tv_binary, channel_name }
-
-  local term = get_term()
+  local output = vim.fn.tempname()
   local origin_win = vim.api.nvim_get_current_win()
 
-  term.setup({
+  get_term().create_terminal(M.command(config.tv_binary, channel_name, output, ch.whole_entry), {
+    title = title,
     width_ratio = config.window.width_ratio,
     height_ratio = config.window.height_ratio,
-    border = nil,
-    title = " " .. title .. " ",
     zindex = 300,
-  })
-
-  -- Store stdout data
-  local stdout_data = {}
-
-  term.create_terminal(cmd, {
-    title = " " .. title .. " ",
-    on_output = function(data)
-      if data then
-        stdout_data[#stdout_data + 1] = data
-      end
-    end,
+    close_on_success = true,
     on_exit = function(exit_code)
-      vim.schedule(function()
-        if vim.api.nvim_win_is_valid(origin_win) then
-          vim.api.nvim_set_current_win(origin_win)
-        end
-      end)
-
-      if exit_code ~= 0 then
-        return
-      end
-
-      vim.schedule(function()
-        local raw = table.concat(stdout_data, "")
-        if raw == "" then
-          return
-        end
-
-        local entries = {}
-        for line in raw:gmatch("[^\r\n]+") do
+      local entries = {}
+      if exit_code == 0 and vim.fn.filereadable(output) == 1 then
+        for _, line in ipairs(vim.fn.readfile(output)) do
+          line = line:gsub("\r$", "")
+          if ch.whole_entry then
+            line = vim.startswith(line, MARK) and line:sub(#MARK + 1) or ""
+          end
           if line ~= "" then
             entries[#entries + 1] = line
           end
         end
+      end
+      vim.fn.delete(output)
 
-        if #entries > 0 then
-          pcall(action, entries)
-        end
-      end)
+      if #entries == 0 then
+        return -- cancelled, or it failed and says so in its window
+      end
+      if vim.api.nvim_win_is_valid(origin_win) then
+        vim.api.nvim_set_current_win(origin_win)
+      end
+      local ok, err = pcall(action, entries)
+      if not ok then
+        vim.notify(("[tv] %s: %s"):format(channel_name, err), vim.log.levels.ERROR)
+      end
     end,
   })
 end
+
 -- ─── Channel picker ───────────────────────────────────────────────────────────
 
---- Open a floating channel picker built with custom.ui.picker.
+--- Open a floating channel picker built with ui.picker.
 --- Selecting a channel launches M.open() for that channel.
 function M.open_picker()
   local channels = resolved_channels()
 
-  -- Format items for display: icon + label + dim description
-  ---@param ch TvChannel
-  local function format_item(ch)
-    local icon = ch.icon and (ch.icon .. " ") or "  "
-    local label = ch.label or ch.name
-    local pad = string.rep(" ", math.max(1, 22 - vim.fn.strdisplaywidth(label)))
-    return icon .. label .. pad .. ch.desc
-  end
-
-  local ui = get_ui()
-
-  -- Build lines separately so we can pass highlights.
-  local lines = {}
-  local highlights = {}
+  local items = {}
   for i, ch in ipairs(channels) do
-    local line = "  " .. format_item(ch)
-    lines[#lines + 1] = line
-    -- Highlight the icon+name portion in a distinct color.
-    highlights[#highlights + 1] = {
-      row = i - 1,
-      col_start = 2,
-      col_end = 2 + vim.fn.strdisplaywidth((ch.icon or "") .. " " .. (ch.label or ch.name)),
-      group = "Function",
+    items[i] = {
+      label = ch.label or ch.name,
+      detail = ch.desc,
+      icon = ch.icon,
+      icon_group = "Function",
+      name = ch.name,
     }
   end
 
-  ui.picker({
-    title = "  Television Channels ",
-    title_pos = "center",
-    items = channels,
-    format_item = format_item,
-    lines = lines,
-    highlights = highlights,
-    min_width = 52,
-    max_width = 72,
-    border = "rounded",
-    cursorline = true,
-    on_confirm = function(ch)
-      if ch then
-        -- Small defer so the picker window fully closes before tv opens.
-        vim.defer_fn(function()
-          M.open(ch.name)
-        end, 10)
-      end
+  require("ui").picker(items, {
+    name = "Television",
+    title = " television channels ",
+    prompt = "channel",
+    filter = true,
+    select_hint = "open",
+    on_select = function(item)
+      M.open(item.name)
     end,
   })
 end

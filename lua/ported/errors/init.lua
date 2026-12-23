@@ -1,4 +1,4 @@
--- Lightweight error/notification adapter wired to target config's vim.notify (config/ui.lua).
+-- Lightweight error/notification adapter wired to target config's vim.notify (ui/messages.lua).
 local M = {}
 
 local function format_msg(source, message)

@@ -236,7 +236,7 @@ local function glyph_of(one)
   local name = SIGNS[one]
   if not name then return nil end
   if sign_text[name] == nil then
-    local glyph = require("ported.ui.glyphs").get(name)
+    local glyph = require("ui.glyphs").get(name)
     sign_text[name] = glyph ~= "" and glyph or (one == level.WARN and "!" or "x")
   end
   return sign_text[name]

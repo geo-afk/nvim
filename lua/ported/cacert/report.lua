@@ -3,11 +3,11 @@
 --- highlight groups, like every other panel in this configuration.
 ---
 --- Pure. The window and the picker are cacert/init.lua's.
-local canvas = require("ported.ui.canvas")
-local plural = require("ported.ui.format").plural
-local glyphs = require("ported.ui.glyphs")
+local canvas = require("ui.canvas")
+local plural = require("ui.format").plural
+local glyphs = require("ui.glyphs")
 local keyusage = require("ported.cacert.keyusage")
-local text = require("ported.ui.text")
+local text = require("ui.text")
 local trust = require("ported.cacert.trust")
 
 local M = {}

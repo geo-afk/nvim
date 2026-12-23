@@ -2,7 +2,7 @@
 -- Gate G0 for the custom cmdline (see docs/cmdline-eval.md).
 --
 -- Covers the three measured Phase 0 defects plus the completion ranking
--- contract.  Everything here exercises the pure layer (custom.cmdline.context)
+-- contract.  Everything here exercises the pure layer (ui.cmdline.context)
 -- or a single pure function, so no window is opened.
 
 local function assert_ok(value, message)
@@ -20,7 +20,7 @@ local function assert_eq(got, want, message)
   end
 end
 
-local context = require("custom.cmdline.context")
+local context = require("ui.cmdline.context")
 
 -- ---------------------------------------------------------------------------
 -- F1 — shell-command completion must not run on the keystroke path
@@ -46,7 +46,7 @@ end
 
 -- And the gate is actually honoured by get_completions(): implicit calls return
 -- nothing, explicit ones (<Tab>/<C-d>) accept the cost.
-local completion = require("custom.cmdline.completion")
+local completion = require("ui.cmdline.completion")
 assert_eq(#completion.get_completions("!"), 0, "implicit :! completion must return nothing")
 
 -- ---------------------------------------------------------------------------
@@ -132,7 +132,7 @@ end
 -- ---------------------------------------------------------------------------
 
 do
-  local colors = require("custom.cmdline.colors")
+  local colors = require("ui.cmdline.colors")
   colors.setup_highlights()
 
   local calls = 0
@@ -164,8 +164,8 @@ end
 -- ---------------------------------------------------------------------------
 
 do
-  local cfg = require("custom.cmdline.config")
-  local ui = require("custom.cmdline.ui")
+  local cfg = require("ui.cmdline.config")
+  local ui = require("ui.cmdline.ui")
 
   -- ui.lua's runtime view must be derived from config.lua, not re-declared.
   local flat = cfg.to_ui_config(cfg.defaults)
@@ -247,8 +247,8 @@ end
 -- ---------------------------------------------------------------------------
 
 do
-  local ui = require("custom.cmdline.ui")
-  require("custom.cmdline.colors").setup_highlights()
+  local ui = require("ui.cmdline.ui")
+  require("ui.cmdline.colors").setup_highlights()
   local saved_anim = ui.config.animation.enabled
   local saved_hint = ui.config.show_hint
   ui.config.animation.enabled = false
@@ -298,7 +298,7 @@ end
 -- ---------------------------------------------------------------------------
 
 do
-  local ui = require("custom.cmdline.ui")
+  local ui = require("ui.cmdline.ui")
   local saved = ui.config.animation.enabled
   ui.config.animation.enabled = false
 
@@ -331,7 +331,7 @@ end
 -- ---------------------------------------------------------------------------
 
 do
-  local parse = require("custom.cmdline.core.parse")
+  local parse = require("ui.cmdline.core.parse")
 
   local sub = parse.parse_substitute("10,20s#x#y#gc")
   assert_ok(sub ~= nil, "parse_substitute accepts a non-/ delimiter")
@@ -361,7 +361,7 @@ do
 end
 
 do
-  local modes = require("custom.cmdline.modes")
+  local modes = require("ui.cmdline.modes")
   local cases = {
     { "= 1 + 1", "Expression" },
     { "lua = vim.o.lines", "Lua eval" },
@@ -400,7 +400,7 @@ do
   end
 
   -- detect_cmd and the preview parsers must agree about what a command is.
-  local parse = require("custom.cmdline.core.parse")
+  local parse = require("ui.cmdline.core.parse")
   for _, input in ipairs({ "s/a/b/", "%s/a/b/", "1,5s/a/b/", "'<,'>s/a/b/" }) do
     assert_ok(parse.parse_substitute(input) ~= nil, ("parse sees %q as a substitute"):format(input))
     assert_ok(
@@ -430,7 +430,7 @@ do
 end
 
 do
-  local search = require("custom.cmdline.search")
+  local search = require("ui.cmdline.search")
   local label, hl = search.counter_label({ current = 3, total = 20, incomplete = false })
   assert_ok(label:find("3/20", 1, true) ~= nil, "counter shows current/total")
   assert_eq(hl, "NvimCmdlineCounter", "match highlight")
@@ -454,7 +454,7 @@ end
 -- ---------------------------------------------------------------------------
 
 do
-  local native = require("custom.cmdline.native")
+  local native = require("ui.cmdline.native")
   local I = native._internal
 
   -- payload decoding
@@ -475,7 +475,7 @@ do
   assert_ok(b1 ~= b2, "search must not reuse the cmd border highlight")
 
   -- title chunks carry the subtype through
-  local modes = require("custom.cmdline.modes")
+  local modes = require("ui.cmdline.modes")
   local chunks = I.title_chunks("cmd", modes.detect_cmd("%s/a/b/"))
   local joined = ""
   for _, c in ipairs(chunks) do
@@ -490,7 +490,7 @@ do
   assert_ok(sj:find("FIND", 1, true) ~= nil, "search title carries the FIND badge")
 
   -- decoration against a real window, with ui2 stood in for
-  require("custom.cmdline.colors").setup_highlights()
+  require("ui.cmdline.colors").setup_highlights()
   local buf = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, { ":%s/a/b/" })
   local win = vim.api.nvim_open_win(buf, false, {
@@ -531,7 +531,7 @@ end
 
 do
   -- the engine switch must be validated and must default to the float engine
-  local cfg = require("custom.cmdline.config")
+  local cfg = require("ui.cmdline.config")
   assert_eq(cfg.defaults.engine, "float", "default engine stays float, so nothing changes unasked")
   assert_ok(pcall(cfg.resolve, { engine = "native" }), "engine = native is accepted")
   assert_ok(pcall(cfg.resolve, { engine = "float" }), "engine = float is accepted")
@@ -547,7 +547,7 @@ end
 -- ---------------------------------------------------------------------------
 
 do
-  local completion = require("custom.cmdline.completion")
+  local completion = require("ui.cmdline.completion")
   local BUDGET_MS = 100 -- keystroke -> candidates
 
   local function ms(fn)
@@ -599,7 +599,7 @@ do
 
   -- Opening the prompt must not redefine every highlight group (F12).
   do
-    local ui = require("custom.cmdline.ui")
+    local ui = require("ui.cmdline.ui")
     local saved = ui.config.animation.enabled
     ui.config.animation.enabled = false
     local calls = 0
@@ -627,8 +627,8 @@ end
 -- ---------------------------------------------------------------------------
 
 do
-  local ui = require("custom.cmdline.ui")
-  require("custom.cmdline.colors").setup_highlights()
+  local ui = require("ui.cmdline.ui")
+  require("ui.cmdline.colors").setup_highlights()
   local saved_anim, saved_hint = ui.config.animation.enabled, ui.config.show_hint
   ui.config.animation.enabled = false
   ui.config.show_hint = true

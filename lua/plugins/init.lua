@@ -79,7 +79,7 @@ vim.api.nvim_create_autocmd("PackChanged", {
 local loader = require("custom.loader")
 
 loader.register({
-  -- Core / UI foundation: needed before config.ui, statusline, and tabline draw.
+  -- Core / UI foundation: needed before ui.messages, statusline, and tabline draw.
   { mod = "plugins.icons", priority = "critical" },
   { mod = "plugins.colorscheme", priority = "critical" },
 

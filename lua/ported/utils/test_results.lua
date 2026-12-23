@@ -30,7 +30,7 @@ local GROUP = { passed = "UiSuccess", failed = "UiError", skipped = "UiFaint" }
 --- @param status "passed"|"failed"|"skipped"
 --- @return { sign_text: string, sign_hl_group: string }
 function M.sign(status)
-  return { sign_text = require("ported.ui.glyphs").get(GLYPH[status]), sign_hl_group = GROUP[status] }
+  return { sign_text = require("ui.glyphs").get(GLYPH[status]), sign_hl_group = GROUP[status] }
 end
 
 return M

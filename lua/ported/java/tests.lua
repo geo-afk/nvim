@@ -399,7 +399,7 @@ function M.output()
     notify(why, L.WARN)
     return nil
   end
-  local size = require("ported.ui.hover").size(vim.o.columns, vim.o.lines)
+  local size = require("ui.hover").size(vim.o.columns, vim.o.lines)
   return vim.lsp.util.open_floating_preview(lines, "", vim.tbl_extend("force", size, { focus_id = "java_tests_output" }))
 end
 

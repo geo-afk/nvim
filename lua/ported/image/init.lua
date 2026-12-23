@@ -729,7 +729,7 @@ function forget(buf) viewer.forget(images, views, remove, buf, "ImageBuffer") en
 -- ---------------------------------------------------------------------------
 
 function M.setup()
-  require("ported.ui.highlights").register("image", require("ported.image.card").highlights)
+  require("ui.highlights").register("image", require("ported.image.card").highlights)
 
   local group = vim.api.nvim_create_augroup("Image", { clear = true })
   local patterns = {}
@@ -858,7 +858,7 @@ function M.setup()
           image.size.width, image.size.height, image.target and "  (screen-sized; g:image_oversample for more)" or "")
       end
     end
-    require("ported.ui.glyphs").echo({ { table.concat(lines, "\n") } }, true, {})
+    require("ui.glyphs").echo({ { table.concat(lines, "\n") } }, true, {})
   end, { desc = "How images are shown here, and the current image's state" })
 end
 

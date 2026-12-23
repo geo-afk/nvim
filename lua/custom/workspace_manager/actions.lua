@@ -59,7 +59,7 @@ local function buf_to_watch(item)
     return item.meta.buf
   elseif item.provider == "float_term" then
     -- package.loaded, not require(): see providers.lua's float_term.detect.
-    local floating = package.loaded["custom.float_term.floating"]
+    local floating = package.loaded["ui.float"]
     if floating then
       local f = floating.get(item.meta.float_id)
       return f and f.buf

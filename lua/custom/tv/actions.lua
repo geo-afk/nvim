@@ -79,8 +79,10 @@ function M.open_at_line(entries)
   local parsed = parse_text_entry(vim.trim(entry))
   if parsed then
     open_file(parsed.path, parsed.line, parsed.col)
-  else
+  elseif vim.fn.filereadable(vim.trim(entry)) == 1 then
     open_file(vim.trim(entry))
+  else
+    vim.notify("[tv] No match: " .. vim.trim(entry), vim.log.levels.INFO)
   end
 end
 
@@ -202,6 +204,12 @@ function M.git_checkout(entries)
   if branch == "" then
     return
   end
+  -- The channel lists remotes as `origin/topic`; checking that out detaches
+  -- HEAD, where `topic` makes (or switches to) the branch that tracks it.
+  local remote = vim.system({ "git", "show-ref", "--verify", "--quiet", "refs/remotes/" .. branch }):wait()
+  if remote.code == 0 then
+    branch = branch:gsub("^[^/]+/", "")
+  end
   vim.system({ "git", "checkout", branch }, { text = true }, function(result)
     vim.schedule(function()
       if result.code == 0 then
@@ -266,8 +274,8 @@ function M.run_from_history(entries)
   if cmd == "" then
     return
   end
-  -- Use the existing float_term infrastructure if available.
-  local ok, term = pcall(require, "custom.float_term.term")
+  -- Use the ui.terminal if available.
+  local ok, term = pcall(require, "ui.terminal")
   if ok then
     term.create_terminal(cmd, { title = " " .. cmd:sub(1, 40) .. " " })
   else
@@ -301,7 +309,7 @@ function M.execute_shell_command(template)
       return
     end
     local cmd = template:gsub("{}", vim.fn.shellescape(entry):gsub("^'", ""):gsub("'$", ""))
-    local ok, term = pcall(require, "custom.float_term.term")
+    local ok, term = pcall(require, "ui.terminal")
     if ok then
       term.create_terminal(cmd, { title = " " .. cmd:sub(1, 50) })
     else

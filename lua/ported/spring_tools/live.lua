@@ -150,7 +150,7 @@ function M.highlight(_, params)
   for line, list in pairs(titles) do
     local indent = (vim.api.nvim_buf_get_lines(buffer, line, line + 1, false)[1] or ""):match("^%s*")
     pcall(vim.api.nvim_buf_set_extmark, buffer, M.NAMESPACE, line, 0, {
-      virt_lines = { { { indent .. table.concat(list, "  " .. require("ported.ui.glyphs").get("mark.dot") .. "  "), "SpringLiveLens" } } },
+      virt_lines = { { { indent .. table.concat(list, "  " .. require("ui.glyphs").get("mark.dot") .. "  "), "SpringLiveLens" } } },
       virt_lines_above = true,
     })
   end
@@ -211,14 +211,14 @@ local function source_of(root, class, method)
 end
 
 local function go(path, line)
-  require("ported.ui.window").focus_editor()
+  require("ui.window").focus_editor()
   vim.cmd({ cmd = "edit", args = { path }, magic = { file = false } })
   pcall(vim.api.nvim_win_set_cursor, 0, { line, 0 })
 end
 
 local function picker(items, title, opts)
-  require("ported.ui.picker").open(items, vim.tbl_extend("force", {
-    title = require("ported.ui.title")(title),
+  require("ui.picker").open(items, vim.tbl_extend("force", {
+    title = require("ui.title")(title),
     filter = true,
   }, opts))
 end
@@ -341,13 +341,13 @@ function M.memory(app)
       return ("%-9s %10s used  %10s committed  %10s max"):format(label,
         live_data.bytes(area.used), live_data.bytes(area.committed), live_data.bytes(area.max))
     end
-    local canvas = require("ported.ui.canvas")
-    require("ported.ui.window").panel(canvas.pad({
+    local canvas = require("ui.canvas")
+    require("ui.window").panel(canvas.pad({
       canvas.row(row("heap", memory.heap), "UiText"),
       canvas.row(row("non-heap", memory.nonheap), "UiText"),
       canvas.row(("%-9s %10d pauses  %10s total  %14s longest"):format("gc", gc.count,
         live_data.seconds(gc.total), live_data.seconds(gc.max)), "UiMuted"),
-    }, 1, 1), { name = "SpringMemory", title = require("ported.ui.title")("memory", app.name) })
+    }, 1, 1), { name = "SpringMemory", title = require("ui.title")("memory", app.name) })
   end
   -- The server reads metrics when asked to refresh them, not before.
   execute(client, "sts/livedata/refresh/metrics", { { processKey = key, endpoint = "metrics", metricName = "memory" } }, function()

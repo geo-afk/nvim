@@ -9,6 +9,8 @@
 --    desc        string       Short description shown in picker
 --    action      function     Default action:  fun(entries: string[])
 --    keybinding  string?      Optional global keybinding (set during setup)
+--    whole_entry boolean?     The channel outputs whole entries, so they can be
+--                             marked and told from an unmatched query
 --
 --  This table is the single source of truth for all channel configuration.
 --  Handlers reference actions.lua for reusability across channels.
@@ -23,6 +25,7 @@ local a = require("custom.tv.actions")
 ---@field desc        string
 ---@field action      fun(entries: string[])
 ---@field keybinding  string?
+---@field whole_entry boolean?  tv outputs the entry as it is (no `output` template)
 
 ---@type TvChannel[]
 local M = {
@@ -36,6 +39,7 @@ local M = {
   },
   {
     name = "dirs",
+    whole_entry = true,
     label = "Directories",
     icon = "",
     desc = "Jump to a directory",
@@ -58,6 +62,7 @@ local M = {
   },
   {
     name = "dotfiles",
+    whole_entry = true,
     label = "Dotfiles",
     icon = "󰒓", -- settings/gear
     desc = "Open dotfile configs",
@@ -75,6 +80,7 @@ local M = {
 
   {
     name = "files",
+    whole_entry = true,
     label = "Files",
     icon = "󰈙",
     desc = "Fuzzy find files",
@@ -91,6 +97,7 @@ local M = {
   },
   {
     name = "git-diff",
+    whole_entry = true,
     label = "Git Diff",
     icon = "󰨝",
     desc = "Browse unstaged git changes",
@@ -115,6 +122,7 @@ local M = {
   },
   {
     name = "git-repos",
+    whole_entry = true,
     label = "Git Repos",
     icon = "󰳐",
     desc = "Open a git repository",
@@ -123,6 +131,7 @@ local M = {
   },
   {
     name = "nu-history",
+    whole_entry = true,
     label = "Nushell History",
     icon = "󰝢",
     desc = "Re-run a nushell command",
@@ -131,6 +140,7 @@ local M = {
   },
   {
     name = "pwsh-history",
+    whole_entry = true,
     label = "PowerShell History",
     icon = "󰨊",
     desc = "Re-run a PowerShell command",
@@ -147,6 +157,7 @@ local M = {
   },
   {
     name = "tldr",
+    whole_entry = true,
     label = "TLDR Pages",
     icon = "󰘥",
     desc = "Browse TLDR command pages",

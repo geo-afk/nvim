@@ -71,7 +71,7 @@ local function redraw()
   local width = vim.api.nvim_win_get_width(panel.window)
   local built = apps.rows(list, width)
   panel.targets = built.targets
-  require("ported.ui.window").update(panel, built.rows)
+  require("ui.window").update(panel, built.rows)
 end
 
 local function update(root, change)
@@ -140,7 +140,7 @@ function retitle()
   for root, state in pairs(jobs) do
     if state.buffer == shown then
       local errors, warnings = counted(state)
-      require("ported.ui.window").options(log_window, {
+      require("ui.window").options(log_window, {
         winbar = apps.bar(apps.find(list, root), KEYS, vim.api.nvim_win_get_width(log_window),
           { errors = errors, warnings = warnings, showing = FILTERS[state.filter or 1].name }),
       })
@@ -158,7 +158,7 @@ end
 local function into_log_window(state)
   ---@cast log_window integer
   vim.api.nvim_win_set_buf(log_window, state.buffer)
-  require("ported.ui.window").options(log_window, {
+  require("ui.window").options(log_window, {
     number = false, relativenumber = false, signcolumn = "no", statuscolumn = "", foldcolumn = "0",
     list = false, colorcolumn = "", spell = false,
     -- Drawn to the window's width already; a row is a row.
@@ -174,7 +174,7 @@ local function draw(state)
   local width = log_width(state)
   if not width then return end
 
-  local window = require("ported.ui.window")
+  local window = require("ui.window")
   local following = window.at_end(log_window)
   local filter = FILTERS[state.filter or 1]
   local rows, jumps, problems = report.build({ parsed = state.parsed, cwd = state.options.root }, width, {
@@ -183,8 +183,8 @@ local function draw(state)
     showing = filter.name,
   })
   state.jumps, state.problems = jumps, problems
-  require("ported.ui.ansi").ensure(rows)
-  window.paint(state.buffer, require("ported.ui.canvas").render(rows))
+  require("ui.ansi").ensure(rows)
+  window.paint(state.buffer, require("ui.canvas").render(rows))
   -- The bar counts what the log holds, which has just changed.
   retitle()
   -- Follow the newest line, but only for a reader who was at the end: one
@@ -230,7 +230,7 @@ local function source_window()
     if holds_a_file(window) then return window end
   end
   -- Nothing but panels on screen: a window of its own, above the log.
-  return require("ported.window_manager").open("file", vim.api.nvim_create_buf(true, false), { direction = "up" })
+  return require("ui.place").open("file", vim.api.nvim_create_buf(true, false), { direction = "up" })
 end
 
 --- <CR> in a log: the source the line under the cursor points at, opened
@@ -273,7 +273,7 @@ local function log_buffer(root, name)
     if not state then return end
     state.filter = (state.filter or 1) % #FILTERS + 1
     draw(state)
-    require("ported.ui.window").to_end(log_window)
+    require("ui.window").to_end(log_window)
   end, "Show everything, then warnings and errors, then errors")
   key("c", function()
     -- What is drawn, not what is kept for the quickfix list: a log cleared
@@ -309,12 +309,12 @@ function M.show(root, focus)
   if not state or not vim.api.nvim_buf_is_valid(state.buffer) then return end
   local from = vim.api.nvim_get_current_win()
   if not (log_window and vim.api.nvim_win_is_valid(log_window)) then
-    require("ported.ui.window").focus_editor()
-    log_window = require("ported.window_manager").open("log", state.buffer)
+    require("ui.window").focus_editor()
+    log_window = require("ui.place").open("log", state.buffer)
   end
   into_log_window(state)
   draw(state)
-  require("ported.ui.window").to_end(log_window)
+  require("ui.window").to_end(log_window)
   if focus then
     vim.api.nvim_set_current_win(log_window)
   elseif vim.api.nvim_win_is_valid(from) then
@@ -566,9 +566,9 @@ end
 --- @param actions {restart: fun(root: string, action: "run"|"debug")}  how to start a project again, which the workflow knows
 function M.open(actions)
   if panel and vim.api.nvim_win_is_valid(panel.window) then
-    return require("ported.ui.window").focus(panel.window)
+    return require("ui.window").focus(panel.window)
   end
-  local window = require("ported.ui.window")
+  local window = require("ui.window")
   local width = math.max(56, math.min(96, vim.o.columns - 10))
   local built = apps.rows(list, width)
   local function with_app(callback)
@@ -598,7 +598,7 @@ function M.open(actions)
   end
   panel = window.panel(built.rows, {
     name = "SpringApps",
-    title = require("ported.ui.title")("spring apps", #list > 0 and (#list .. (#list == 1 and " app" or " apps")) or nil),
+    title = require("ui.title")("spring apps", #list > 0 and (#list .. (#list == 1 and " app" or " apps")) or nil),
     filetype = "springapps",
     cursorline = true,
     min_width = width,

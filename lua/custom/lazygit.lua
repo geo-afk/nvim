@@ -1,24 +1,21 @@
--- plugins/lazygit.lua
--- Requires custom.float_term.term — API is unchanged (setup + create_terminal).
+-- custom/lazygit.lua
+-- Requires ui.terminal.
 
-local ok, term = pcall(require, "custom.float_term.term")
+local ok, term = pcall(require, "ui.terminal")
 if not ok then
-  vim.notify("lazygit: custom.float_term.term not found – check lua/custom/float_term/term.lua", vim.log.levels.WARN)
+  vim.notify("lazygit: ui.terminal not found – check lua/ui/terminal.lua", vim.log.levels.WARN)
   return
 end
 
 local M = {}
 
 function M.setup()
-  term.setup({
-    width_ratio = 0.85,
-    height_ratio = 0.85,
-    border = "rounded",
-    title = " LazyGit ",
-  })
-
   vim.keymap.set("n", "<leader>gg", function()
-    term.create_terminal("lazygit")
+    term.create_terminal("lazygit", {
+      width_ratio = 0.85,
+      height_ratio = 0.85,
+      title = "LazyGit",
+    })
   end, { desc = "LazyGit" })
 end
 

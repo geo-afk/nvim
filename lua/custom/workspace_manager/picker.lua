@@ -3,7 +3,7 @@
 -- Lists everything currently stashed; selecting an entry restores it, and the
 -- other actions (remove / terminate / rename) are reachable from here too so
 -- the registry is manageable without memorising ids.
--- Reuses custom.ui's existing picker component (custom/ui/components/picker.lua)
+-- Uses the shared ui.picker
 -- rather than pulling in Telescope for a four-line list.
 --------------------------------------------------------------------------------
 local M = {}
@@ -36,18 +36,15 @@ function M.relative_age(stashed_at)
   return math.floor(seconds / 86400) .. "d ago"
 end
 
-local function format_item(item)
-  -- ICONS values carry no trailing space: the format string owns the spacing,
-  -- which previously produced a double gap.
-  local icon = ICONS[item.provider] or ICONS.generic
-  local age = M.relative_age(item.stashed_at)
-  local tab = ""
-  if item.tabpage and vim.api.nvim_tabpage_is_valid(item.tabpage) then
-    if item.tabpage ~= vim.api.nvim_get_current_tabpage() then
-      tab = " (tab " .. vim.api.nvim_tabpage_get_number(item.tabpage) .. ")"
-    end
+--- Which tab a stashed window came from, when it is not this one.
+local function tab_note(item)
+  if not (item.tabpage and vim.api.nvim_tabpage_is_valid(item.tabpage)) then
+    return ""
   end
-  return string.format("%s %s%s  ·  %s", icon, item.label, tab, age)
+  if item.tabpage == vim.api.nvim_get_current_tabpage() then
+    return ""
+  end
+  return "tab " .. vim.api.nvim_tabpage_get_number(item.tabpage) .. "  ·  "
 end
 
 function M.open()
@@ -60,73 +57,55 @@ function M.open()
     return
   end
 
-  local ui
-  -- Re-open after an action so the list never shows an entry that is gone.
-  local function refresh()
-    if ui and ui.close then
-      pcall(ui.close)
-    end
-    vim.schedule(function()
-      M.open()
-    end)
+  local rows = {}
+  for i, item in ipairs(items) do
+    rows[i] = {
+      label = item.label,
+      detail = tab_note(item) .. M.relative_age(item.stashed_at),
+      icon = ICONS[item.provider] or ICONS.generic,
+      id = item.id,
+    }
   end
 
-  ui = require("custom.ui").picker({
-    items = items,
-    format_item = format_item,
-    title = " Stashed windows ",
-    footer = " <CR> restore  ·  d forget  ·  x terminate  ·  r rename ",
-    on_confirm = function(item)
-      actions.restore({ id = item.id })
-    end,
-  })
-
-  if not ui or not ui.buf then
-    return
-  end
-
-  local function selected_item()
-    local index = ui.state and ui.state:get("selection") or 1
-    return items[index]
-  end
-
-  local map_opts = { buffer = ui.buf, silent = true, nowait = true }
-
-  vim.keymap.set("n", "d", function()
-    local item = selected_item()
-    if item then
-      actions.remove(item.id)
-      refresh()
-    end
-  end, map_opts)
-
-  vim.keymap.set("n", "x", function()
-    local item = selected_item()
-    if item then
-      actions.terminate(item.id)
-      refresh()
-    end
-  end, map_opts)
-
-  vim.keymap.set("n", "r", function()
-    local item = selected_item()
-    if not item then
-      return
-    end
-    -- Close first: vim.ui.input may itself be a float, and stacking it over the
-    -- picker leaves the picker behind it.
-    if ui.close then
-      pcall(ui.close)
-    end
-    vim.ui.input({ prompt = 'Rename "' .. item.label .. '" to: ', default = item.label }, function(name)
-      if name and name ~= "" then
-        actions.rename(item.id, name)
-      end
+  -- The picker closes before an action runs; reopen it on what is left.
+  local function then_reopen(fn)
+    return function(row)
+      fn(row)
       vim.schedule(function()
-        M.open()
+        if #state.list() > 0 then
+          M.open()
+        end
       end)
-    end)
-  end, map_opts)
+    end
+  end
+
+  return require("ui").picker(rows, {
+    name = "StashedWindows",
+    title = " stashed windows ",
+    select_hint = "restore",
+    on_select = function(row)
+      actions.restore({ id = row.id })
+    end,
+    actions = {
+      d = { then_reopen(function(row)
+        actions.remove(row.id)
+      end), "forget" },
+      x = { then_reopen(function(row)
+        actions.terminate(row.id)
+      end), "terminate" },
+      r = {
+        function(row)
+          vim.ui.input({ prompt = 'Rename "' .. row.label .. '" to: ', default = row.label }, function(name)
+            if name and name ~= "" then
+              actions.rename(row.id, name)
+            end
+            vim.schedule(M.open)
+          end)
+        end,
+        "rename",
+      },
+    },
+  })
 end
 
 return M
