@@ -549,6 +549,10 @@ function A.close_dir()
     render.render()
     return
   end
+  if item._nest_parent or (item._nested and item._nest_open) then
+    A.toggle_nested()
+    return
+  end
   local par = tree.parent(item.path)
   if par == S.root then
     return
@@ -575,13 +579,11 @@ function A.go_up()
   local old = S.root
   -- switch_root restarts the watcher, records the recent root, refreshes the
   -- git repo cache, winbar and accent.  Keep the old root expanded.
-  require("custom.explorer").switch_root(up, { keep_open_dirs = true })
+  require("custom.explorer").switch_root(up, { keep_open_dirs = true, browse = true })
   S.open_dirs[old] = true
+  S._reveal_target = old -- the folder just left, once the new tree is built
   render.render()
   git.fetch()
-  vim.schedule(function()
-    A.jump_to(old)
-  end)
 end
 
 ---The folder a row stands for: itself, or the one a file is in.
@@ -600,10 +602,127 @@ function A.root_here()
     return
   end
   local keep = item and not item.is_dir and item.path or nil
-  require("custom.explorer").switch_root(dir, { keep_open_dirs = true })
+  require("custom.explorer").switch_root(dir, { keep_open_dirs = true, browse = true })
   S._reveal_target = keep
   render.render()
   git.fetch()
+end
+
+---Put focus in an editor window, for a picker that opens files from there.
+local function leave_for_editor()
+  local win = target_win()
+  if win then
+    api.nvim_set_current_win(win)
+  end
+end
+
+---Go to the file being edited, wherever in the tree it is.
+function A.go_to_open_file()
+  local win = target_win()
+  local name = win and api.nvim_buf_get_name(api.nvim_win_get_buf(win)) or ""
+  if name == "" then
+    vim.notify("[explorer] no file is open", vim.log.levels.INFO)
+    return
+  end
+  require("custom.explorer").reveal(name)
+end
+
+---Back to where the explorer was opened: the project as root, no filter, no
+---changes view, the cursor on the open file.  Folders opened inside the
+---project stay open; the ones opened on the way out are forgotten.
+function A.reset_view()
+  local home = S.home_root
+  if not (home and fn.isdirectory(home) == 1) then
+    return
+  end
+  if S.filter and S.filter ~= "" then
+    require("custom.explorer.search").clear()
+  end
+  S.view = nil
+  for path in pairs(S.open_dirs) do
+    if path == home or not tree.within(path, home) then
+      S.open_dirs[path] = nil
+    end
+  end
+  require("custom.explorer").switch_root(home, { keep_open_dirs = true })
+  local win = target_win()
+  local name = win and api.nvim_buf_get_name(api.nvim_win_get_buf(win)) or ""
+  local open_file = name ~= "" and tree.norm(fn.fnamemodify(name, ":p")) or nil
+  if open_file and tree.within(open_file, home) and path_exists(open_file) then
+    S.active_buf_path = open_file
+    local dir = tree.parent(open_file)
+    while dir ~= home and tree.within(dir, home) do
+      S.open_dirs[dir] = true
+      dir = tree.parent(dir)
+    end
+    S._reveal_target = open_file
+  elseif S.win and api.nvim_win_is_valid(S.win) then
+    pcall(api.nvim_win_set_cursor, S.win, { 1, 0 })
+  end
+  require("custom.explorer.win").render_winbar()
+  render.render()
+  git.fetch()
+end
+
+---Unfold or fold a file's companions; on a folder, open or close it.
+function A.toggle_nested()
+  local item = A.current_item()
+  if not item then
+    return
+  end
+  if item.is_dir then
+    A.open_or_toggle()
+    return
+  end
+  local parent = item._nest_parent or (item._nested and item.path)
+  if not parent then
+    return
+  end
+  S.open_nests[parent] = not S.open_nests[parent] or nil
+  A.jump_to(parent)
+  render.render()
+end
+
+---Compare two files side by side in a new tab: the two marked ones, or the
+---one picked first and the one under the cursor.
+function A.compare()
+  local item = A.current_item()
+  local marked = vim.tbl_filter(function(path)
+    return fn.isdirectory(path) == 0
+  end, vim.tbl_keys(S.marks))
+  local left, right
+  if #marked == 2 then
+    table.sort(marked)
+    left, right = marked[1], marked[2]
+  elseif not item or item.is_dir then
+    vim.notify("[explorer] compare: put the cursor on a file", vim.log.levels.INFO)
+    return
+  elseif not S.compare_path or S.compare_path == item.path or not path_exists(S.compare_path) then
+    -- The same file again: changed your mind.
+    S.compare_path = S.compare_path ~= item.path and item.path or nil
+    require("custom.explorer.gutter").paint()
+    if S.compare_path then
+      vim.notify("[explorer] compare " .. item.name .. " with… (same key on the other file)", vim.log.levels.INFO)
+    end
+    return
+  else
+    left, right = S.compare_path, item.path
+  end
+  S.compare_path = nil
+  marks.clear()
+  leave_for_editor()
+  vim.cmd("tabedit " .. fn.fnameescape(left))
+  vim.cmd("rightbelow vertical diffsplit " .. fn.fnameescape(right))
+end
+
+---Versions of the file kept by the editor itself, with or without Git.
+function A.local_history()
+  local item = A.current_item()
+  if not item or item.is_dir then
+    return
+  end
+  leave_for_editor()
+  require("ported.history").file({ path = item.path })
 end
 
 function A.open_external()
@@ -628,14 +747,6 @@ function A.show_in_files()
     vim.system({ "open", "-R", path }, { detach = true })
   else
     vim.ui.open(tree.parent(path))
-  end
-end
-
----Put focus in an editor window, for a picker that opens files from there.
-local function leave_for_editor()
-  local win = target_win()
-  if win then
-    api.nvim_set_current_win(win)
   end
 end
 
@@ -1061,7 +1172,10 @@ function A.clip_paste()
     A.refresh()
     if path then
       vim.schedule(function()
-        require("custom.explorer").reveal(path)
+        -- Not when the root has changed since: revealing would change it back.
+        if S.root and tree.within(path, S.root) then
+          require("custom.explorer").reveal(path)
+        end
       end)
     end
   end

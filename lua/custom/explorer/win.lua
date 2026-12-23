@@ -115,6 +115,13 @@ function M.render_winbar()
   local root = S.root or vim.fn.getcwd()
   local bar = { "%#ExplorerWinbar# 󰉋 ", esc(vim.fn.fnamemodify(root, ":t")) }
   bar[#bar + 1] = "%<%=%#ExplorerWinbar#"
+  -- Away from the project: say so, and how to get back.
+  if S.home_root and S.root and S.home_root ~= S.root then
+    local key = M.keys_for("reset_view")[1]
+    if key then
+      bar[#bar + 1] = "%#ExplorerWinbarBranch#" .. esc(key .. " " .. vim.fn.fnamemodify(S.home_root, ":t")) .. " "
+    end
+  end
   local tree_mod = require("custom.explorer.tree")
   if S.edit_mode then
     bar[#bar + 1] = "%#ExplorerPopupDangerTitle# EDIT :w apply "
@@ -219,6 +226,9 @@ function M.keymap_spec()
     { section = "Navigate", key = "close_dir", desc = "Collapse folder / go to parent", run = A.close_dir },
     { section = "Navigate", key = "go_up", desc = "Root up one level", run = A.go_up },
     { section = "Navigate", key = "root_here", desc = "Make this folder the root", run = A.root_here },
+    { section = "Navigate", key = "reset_view", desc = "Reset: back to the project and the open file", run = A.reset_view },
+    { section = "Navigate", key = "open_file", desc = "Go to the file being edited", run = A.go_to_open_file },
+    { section = "Navigate", key = "toggle_nested", desc = "Show / hide a file's companions (or open a folder)", run = A.toggle_nested },
     {
       section = "Navigate",
       key = "expand_all",
@@ -320,6 +330,8 @@ function M.keymap_spec()
         require("custom.explorer.preview").scroll(-1)
       end,
     },
+    { section = "Info", key = "compare", desc = "Compare two files (marked, or pick one then the other)", run = A.compare },
+    { section = "Info", key = "local_history", desc = "Older versions of this file", run = A.local_history },
     { section = "Info", key = "file_info", desc = "File info", run = A.file_info },
     { section = "Info", key = "help", desc = "This help", run = A.show_help },
     {

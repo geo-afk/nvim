@@ -9,6 +9,9 @@ local S = {
   search_win = nil,
   closing = false,
   root = nil,
+  -- The project the explorer was opened on.  "-" and "+" look around from
+  -- there; actions.reset_view goes back to it.
+  home_root = nil,
   prev_win = nil,
 
   -- true while the user is typing in the filter prompt
@@ -35,6 +38,9 @@ local S = {
 
   filter = nil,
   marks = {},
+  open_nests = {}, -- nesting.lua: files whose companions are unfolded
+  no_nesting = false, -- edit mode lists every file in its folder
+  compare_path = nil, -- first file picked to compare
   -- clipboard.lua: { mode, paths, lookup } while something is cut or copied
   clipboard = nil,
   recent_roots = {},

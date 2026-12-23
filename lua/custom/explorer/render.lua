@@ -301,6 +301,11 @@ function M.render()
           S._reveal_target = nil
           M._reveal_cursor(target)
         end
+        local after = S._after_build
+        if after then
+          S._after_build = nil
+          after()
+        end
       end)
     )
   end)

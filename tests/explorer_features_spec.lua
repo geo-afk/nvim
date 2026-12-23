@@ -149,9 +149,10 @@ local function run()
   press("C")
   press("V")
   wait_for("pasting beside the original makes a copy", function()
-    return exists("docs/a copy.md")
+    -- It exists before it is written: wait for what is in it.
+    local ok, text = pcall(read_file, "docs/a copy.md")
+    return ok and text == "one"
   end)
-  assert_eq(read_file("docs/a copy.md"), "one", "with its contents")
   go_to("a.md")
   press("V")
   wait_for("a copy can be pasted again", function()
@@ -216,6 +217,103 @@ local function run()
   wait_for("- goes back up", function()
     return S.root == root
   end)
+
+  -- ── Reset the view ───────────────────────────────────────────────────────
+  local app = path("app/src/main/java/App.java")
+  vim.cmd("wincmd p")
+  vim.cmd("edit " .. vim.fn.fnameescape(app))
+  vim.api.nvim_set_current_win(S.win)
+  local far = vim.fs.dirname(root)
+  press("-")
+  wait_for("- can leave the project", function()
+    local item = actions.current_item()
+    return S.root == tree.norm(far) and item ~= nil and item.path == root
+  end)
+  press("-")
+  assert_eq(S.home_root, root, "the project is remembered")
+  assert_ok(vim.wo[S.win].winbar:find(vim.fs.basename(root), 1, true), "and the bar says how to get back")
+  press("=")
+  wait_for("= returns to the project with the open file under the cursor", function()
+    local item = actions.current_item()
+    return S.root == root and item ~= nil and item.path == app
+  end)
+  assert_ok(not S.open_dirs[far], "folders opened on the way out are forgotten")
+  go_to("docs")
+  press("+")
+  assert_eq(S.home_root, root, "+ is looking around too")
+  explorer.close()
+  explorer.open()
+  assert_eq(S.home_root, root, "and closing the explorer in between changes nothing")
+  press("=")
+  wait_for("= works from inside as well", function()
+    return S.root == root
+  end)
+
+  -- ── File nesting ─────────────────────────────────────────────────────────
+  write_file("web/package.json", "{}")
+  write_file("web/package-lock.json", "{}")
+  write_file("web/list.component.ts", "")
+  write_file("web/list.component.html", "")
+  write_file("web/list.component.spec.ts", "")
+  write_file("web/list.service.ts", "")
+  actions.refresh()
+  go_to("web")
+  press("<CR>")
+  go_to("package.json")
+  assert_eq(item_named("package.json")._nested, 1, "the lock file is folded under package.json")
+  assert_eq(item_named("package-lock.json"), nil, "and not listed")
+  assert_eq(item_named("list.component.ts")._nested, 2, "a component folds its template and spec")
+  assert_eq(item_named("list.service.ts")._nested, nil, "a similar name is left alone")
+  press("<Tab>")
+  go_to("package-lock.json")
+  press("h")
+  wait_for("h folds it again, on the parent", function()
+    return item_named("package-lock.json") == nil and actions.current_item().name == "package.json"
+  end)
+  explorer.reveal(path("web/list.component.html"))
+  wait_for("revealing a folded file unfolds it", function()
+    local item = actions.current_item()
+    return item ~= nil and item.name == "list.component.html"
+  end)
+
+  -- Edit mode must see every file, or a folded one would read as deleted.
+  press("ge")
+  wait_for("edit mode starts", function()
+    return S.edit_mode
+  end)
+  assert_ok(item_named("package-lock.json"), "with every file listed")
+  local entries = assert(require("custom.explorer.edit")._parse())
+  local plan = assert(require("custom.explorer.edit")._plan(entries))
+  assert_eq(#plan.deletes + #plan.moves + #plan.creates, 0, "and nothing to do")
+  require("custom.explorer.edit").cancel()
+  wait_for("then they fold again", function()
+    return item_named("package-lock.json") == nil and item_named("package.json") ~= nil
+  end)
+
+  -- ── Unsaved, and compare ─────────────────────────────────────────────────
+  local buf = vim.fn.bufnr(app)
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "changed" })
+  wait_for("a file with unsaved changes says so", function()
+    return gutter():find("[+]", 1, true) ~= nil
+  end)
+  vim.bo[buf].modified = false
+  wait_for("until it is saved", function()
+    return gutter():find("[+]", 1, true) == nil
+  end)
+
+  go_to("docs")
+  press("<CR>")
+  go_to("a.md")
+  press("gd")
+  go_to("b.md")
+  press("gd")
+  local names = {}
+  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    assert_ok(vim.wo[win].diff, "both windows are in diff mode")
+    names[#names + 1] = vim.fs.basename(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(win)))
+  end
+  assert_eq(table.concat(names, " "), "a.md b.md", "the two files, first picked on the left")
+  vim.cmd("tabclose")
 
   -- ── Deleting several ─────────────────────────────────────────────────────
   local deleted, errors

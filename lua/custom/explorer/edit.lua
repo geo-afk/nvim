@@ -86,6 +86,19 @@ function M.enter()
     return
   end
 
+  -- Every file must be a line of its own, in its folder: list them that way
+  -- first, then start.
+  if not S.no_nesting then
+    for _, item in ipairs(S.items) do
+      if item._nested then
+        S.no_nesting = true
+        S._after_build = M.enter
+        require("custom.explorer.render").render()
+        return
+      end
+    end
+  end
+
   snapshot = {}
   local shown = api.nvim_buf_get_lines(buf, 0, #S.items, false)
   local lines = {}
@@ -140,6 +153,7 @@ end
 local function leave()
   local buf = S.buf
   S.edit_mode = false
+  S.no_nesting = false
   snapshot = nil
   if group then
     pcall(api.nvim_del_augroup_by_id, group)

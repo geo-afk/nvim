@@ -335,11 +335,15 @@ end
 -- switch) keeps recents, caches, git, the watcher and the project accent in
 -- sync.  Returns true when the root actually changed.
 --
+-- opts.browse          looking around: the project to come back to stays
 -- opts.keep_open_dirs  keep S.open_dirs (go_up wants the old root expanded)
 local function switch_root(new_root, opts)
   opts = opts or {}
   new_root = tree.norm(fn.fnamemodify(new_root, ":p"))
   local old_root = S.root
+  if not opts.browse then
+    S.home_root = new_root
+  end
   if old_root == new_root then
     return false
   end
@@ -374,6 +378,15 @@ local function switch_root(new_root, opts)
 end
 
 M.switch_root = switch_root
+
+---The root to show `path` in: the project already open when it is in there,
+---else the one its markers point to.
+local function root_for(path)
+  if S.home_root and tree.within(path, S.home_root) and fn.isdirectory(S.home_root) == 1 then
+    return S.home_root
+  end
+  return find_project_root(path)
+end
 
 local function list_to_open_dirs(paths)
   local open_dirs = {}
@@ -441,7 +454,7 @@ function M.reveal(path)
 
   -- If path is outside current root, update project root automatically so reveal works
   if not S.root or not path_is_within(path, S.root) then
-    local new_root = find_project_root(path)
+    local new_root = root_for(path)
     if new_root then
       M.open({ root = new_root })
       return
@@ -511,9 +524,10 @@ function M.open(opts)
     or not root_exists
     or (current_buf_path ~= "" and not current_buf_path:match("^explorer://") and not in_root)
 
-  local requested_root = opts.root or (not needs_redetect and S.root) or find_project_root()
+  local requested_root = opts.root or (not needs_redetect and S.root) or root_for(current_buf_path)
   local new_root = tree.norm(fn.fnamemodify(requested_root, ":p"))
-  local root_changed = switch_root(new_root)
+  -- Reopening on a root that was only being looked at is not choosing it.
+  local root_changed = switch_root(new_root, { browse = not opts.root and new_root == S.root and S.home_root ~= nil })
 
   -- Seed the active-buffer path so the indicator appears on first paint.
   do
@@ -648,6 +662,7 @@ function M.session_snapshot()
   return {
     open = true,
     root = S.root,
+    home_root = S.home_root,
     open_dirs = open_dirs_to_list(),
     active_path = active_path,
   }
@@ -664,6 +679,8 @@ function M.restore_session(snapshot)
   end
 
   S.root = root
+  local home = snapshot.home_root and tree.norm(snapshot.home_root)
+  S.home_root = home and fn.isdirectory(home) == 1 and home or root
   S.scan_cache = {}
   S.open_dirs = list_to_open_dirs(snapshot.open_dirs)
   S.filter = nil
@@ -683,7 +700,9 @@ function M.restore_session(snapshot)
     win.update_winbar()
   else
     local current = api.nvim_get_current_win()
+    local home_root = S.home_root
     M.open({ root = root })
+    S.home_root = home_root
     if api.nvim_win_is_valid(current) and current ~= S.win then
       pcall(api.nvim_set_current_win, current)
     end
@@ -866,6 +885,26 @@ function M.setup(opts)
       end,
     })
   end
+
+  -- Which files have unsaved changes.  0.13 replaced BufModifiedSet with
+  -- OptionSet for 'modified'.
+  local function repaint_unsaved(ev)
+    if
+      ev.buf ~= S.buf
+      and S.win
+      and api.nvim_win_is_valid(S.win)
+      and api.nvim_buf_is_valid(ev.buf)
+      and vim.bo[ev.buf].buftype == ""
+    then
+      vim.schedule(require("custom.explorer.gutter").paint)
+    end
+  end
+  if fn.exists("##BufModifiedSet") == 1 then
+    nvim_utils.autocmd("BufModifiedSet", { desc = "explorer: unsaved files", callback = repaint_unsaved })
+  else
+    nvim_utils.autocmd("OptionSet", { pattern = "modified", desc = "explorer: unsaved files", callback = repaint_unsaved })
+  end
+  nvim_utils.autocmd("BufDelete", { desc = "explorer: unsaved files", callback = repaint_unsaved })
 
   nvim_utils.autocmd({ "WinEnter", "BufWinEnter" }, {
     desc = "explorer: track previous edit window",

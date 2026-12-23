@@ -240,6 +240,11 @@ A custom file explorer with Git status, project pinning, and filesystem watching
   | `ge` | Edit the tree as text; `:w` applies the changes |
   | `u` | Undo the last rename, move, copy or create |
   | `+` / `-` | Make this folder the root / go up one level |
+  | `=` | Reset: back to the project, cursor on the open file (the bar shows it when you are away) |
+  | `o` | Go to the file being edited |
+  | `<Tab>` | Show or hide the files folded under this one |
+  | `gd` | Compare two files: mark both, or press it on one and then the other |
+  | `gh` | Older versions of this file, kept without Git |
   | `F` | Search text in this folder |
   | `gt` | Open a terminal in this folder |
   | `gx` / `gX` | Open with the system app / show in the file manager |
@@ -248,6 +253,10 @@ A custom file explorer with Git status, project pinning, and filesystem watching
 
 - Folders that hold only one folder share a row (`src/main/java`). Turn this off
   with `compact_folders = false`.
+- Files that come with another are folded under it, with a count: lock files under
+  `package.json`, a component's template and styles under its `.ts`. Change the
+  patterns in `file_nesting`, or set `file_nesting = { enabled = false }`.
+- `[+]` marks files with unsaved changes.
 - The search prompt is a fixed, borderless header region managed by the explorer
   layout. It shares the sidebar background and width, uses a quiet spacing row,
   and never moves when tree or filtered-result rows scroll. The compact

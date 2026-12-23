@@ -11,6 +11,8 @@
 --   diff stat     +added -removed (files with changes)
 --   git           status glyph (folders show their highest child status)
 --   size / age    while sorting by size or modified
+--   nested        ▸2 when files are folded under this one
+--   unsaved       [+] when a buffer has changes not written yet
 --   clipboard     cut or copied, waiting to be pasted
 --   mark          ● when marked
 --
@@ -66,6 +68,12 @@ function M.paint()
   local clipboard = require("custom.explorer.clipboard")
   local sort = require("custom.explorer.tree").sort_mode()
   local now = os.time()
+  local unsaved = {}
+  for _, b in ipairs(api.nvim_list_bufs()) do
+    if api.nvim_buf_is_loaded(b) and vim.bo[b].modified and vim.bo[b].buftype == "" then
+      unsaved[require("custom.explorer.tree").norm(api.nvim_buf_get_name(b))] = true
+    end
+  end
 
   for i, item in ipairs(S.items) do
     local path = item.path
@@ -103,6 +111,16 @@ function M.paint()
       add(short_size(item.size), "ExplorerHiddenCount")
     elseif sort == "modified" and item.mtime and item.mtime > 0 then
       add(short_age(now - item.mtime), "ExplorerHiddenCount")
+    end
+
+    if item._nested then
+      add((item._nest_open and "▾" or "▸") .. item._nested, "ExplorerHiddenCount")
+    end
+    if unsaved[path] then
+      add("[+]", "ExplorerGitModified")
+    end
+    if S.compare_path == path then
+      add("󰕛", "ExplorerMark")
     end
 
     local held = clipboard.mode_of(path)

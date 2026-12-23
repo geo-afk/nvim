@@ -26,6 +26,7 @@
 
 local S = require("custom.explorer.state")
 local cfg = require("custom.explorer.config")
+local nesting = require("custom.explorer.nesting")
 
 local M = {}
 local uv = vim.uv
@@ -329,6 +330,11 @@ local function walk(path, depth, parents_last, tok, result, filter, tc, on_done)
         return
       end
 
+      local nest = cfg.get().file_nesting
+      if nest and nest.enabled and not S.no_nesting and not (filter and filter ~= "") then
+        entries = nesting.apply(entries, nest.patterns)
+      end
+
       local n = #entries
       local function process(i)
         if S.build_tok ~= tok then
@@ -425,7 +431,29 @@ local function walk(path, depth, parents_last, tok, result, filter, tc, on_done)
               mtime = e.mtime,
               size = e.size,
               _prefix = prefix,
+              _nested = e.nested and #e.nested or nil,
             }
+            if e.nested and nesting.is_open(e) then
+              result[#result]._nest_open = true
+              local snapshot = parents_last[depth + 1]
+              parents_last[depth + 1] = is_last
+              for k, child in ipairs(e.nested) do
+                result[#result + 1] = {
+                  path = child.path,
+                  name = child.name,
+                  depth = depth + 1,
+                  is_dir = false,
+                  is_open = false,
+                  is_last = k == #e.nested,
+                  is_link = child.is_link,
+                  mtime = child.mtime,
+                  size = child.size,
+                  _nest_parent = e.path,
+                  _prefix = build_prefix(parents_last, depth + 1, k == #e.nested, tc),
+                }
+              end
+              parents_last[depth + 1] = snapshot
+            end
           end
         end
 

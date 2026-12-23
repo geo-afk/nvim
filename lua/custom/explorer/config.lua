@@ -35,6 +35,27 @@ M.defaults = {
   -- Show folders that hold nothing but one folder on a single row:
   -- "src/main/java" instead of three levels.
   compact_folders = true,
+  -- Fold files that come with another under it (<Tab> unfolds them).
+  -- See nesting.lua for the pattern format.
+  file_nesting = {
+    enabled = true,
+    patterns = {
+      { "^package%.json$", { "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "pnpm-workspace.yaml", "bun.lock", "bun.lockb" } },
+      { "^tsconfig%.json$", { "tsconfig.*.json" } },
+      { "^(.+)%.component%.ts$", { "%1.component.html", "%1.component.css", "%1.component.scss", "%1.component.less", "%1.component.spec.ts" } },
+      { "^(.+)%.(tsx?)$", { "%1.spec.%2", "%1.test.%2", "%1.d.ts", "%1.js", "%1.js.map", "%1.module.css", "%1.module.scss" } },
+      { "^(.+)%.(jsx?)$", { "%1.spec.%2", "%1.test.%2", "%1.%2.map", "%1.min.js", "%1.module.css", "%1.module.scss" } },
+      { "^go%.mod$", { "go.sum" } },
+      { "^go%.work$", { "go.work.sum" } },
+      { "^(.+)%.go$", { "%1_test.go" } },
+      { "^pom%.xml$", { "mvnw", "mvnw.cmd" } },
+      { "^build%.gradle$", { "gradlew", "gradlew.bat", "gradle.properties", "settings.gradle" } },
+      { "^build%.gradle%.kts$", { "gradlew", "gradlew.bat", "gradle.properties", "settings.gradle.kts" } },
+      { "^Cargo%.toml$", { "Cargo.lock" } },
+      { "^pyproject%.toml$", { "poetry.lock", "uv.lock", "pdm.lock" } },
+      { "^%.env$", { ".env.*" } },
+    },
+  },
   show_git = true,
   follow_file = true,
   auto_close = false,
@@ -119,6 +140,10 @@ M.defaults = {
     close_dir = "h",
     go_up = "-",
     root_here = "+",
+    -- Back to the project after wandering off with - and +.
+    reset_view = "=",
+    open_file = "o",
+    toggle_nested = "<Tab>",
     vsplit = "v",
     split = "s",
     tab = "t",
@@ -148,6 +173,8 @@ M.defaults = {
     open_external = "gx",
     show_in_files = "gX",
     grep_folder = "F",
+    compare = "gd",
+    local_history = "gh",
     terminal_here = "gt",
     mark = "M",
     undo = "u",
