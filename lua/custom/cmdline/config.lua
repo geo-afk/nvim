@@ -42,7 +42,9 @@ M.defaults = {
     min_width = 46,
     border_cmd = "rounded",
     border_search = "rounded",
-    show_hint = true,
+    -- Key cheat-sheet row under the input (Tab / Up-Down / Enter / Esc).
+    -- Off by preference: the extra virt_line row made the float look busy.
+    show_hint = false,
   },
 
   animation = { enabled = true, steps = 4, duration_ms = 75 },
