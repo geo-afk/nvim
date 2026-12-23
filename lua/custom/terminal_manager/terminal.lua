@@ -30,6 +30,7 @@ local function spawn_in_win(t, win)
   local cmd = profiles.profile_cmd(profile)
   local env = profiles.profile_env(profile)
   local cwd = resolve_cwd(profile)
+  t.exit_code = nil
   env = env_file.apply(env, vim.uv.cwd())
 
   -- Detect venv and inject its env.
@@ -44,8 +45,9 @@ local function spawn_in_win(t, win)
       term = true,
       env = env,
       cwd = cwd,
-      on_exit = function()
+      on_exit = function(_, code)
         vim.schedule(function()
+          t.exit_code = code
           if profile.close_on_exit then
             require("custom.terminal_manager").delete_term(t.id)
           else
@@ -64,12 +66,7 @@ local function spawn_in_win(t, win)
 
   if profile.startup_command and profile.startup_command ~= "" then
     vim.defer_fn(function()
-      if utils.term_alive(t.buf) then
-        local ok, chan = pcall(vim.api.nvim_get_option_value, "channel", { buf = t.buf })
-        if ok and chan and chan > 0 then
-          pcall(vim.fn.chansend, chan, profile.startup_command .. "\n")
-        end
-      end
+      utils.send(t.buf, { profile.startup_command })
     end, 120)
   end
 end

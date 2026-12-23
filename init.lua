@@ -261,6 +261,8 @@ loader.register({
       "<leader>zp",
       "<leader>zP",
       { "<leader>zs", mode = "x" },
+      "<leader>zs",
+      "<leader>zr",
     },
   },
 

@@ -71,6 +71,67 @@ function M.buf_opt(buf, name, value)
   vim.api.nvim_set_option_value(name, value, { buf = buf })
 end
 
+--- Type `lines` into a terminal, pressing Enter after each.
+---
+--- Enter is "\r". A "\n" is Ctrl-J: a Unix shell takes it for Enter too, but
+--- PowerShell starts another line of the same command, and nothing runs.
+---@param buf integer
+---@param lines string[]
+---@return boolean sent
+function M.send(buf, lines)
+  if not M.term_alive(buf) then
+    return false
+  end
+  local ok, chan = pcall(vim.api.nvim_get_option_value, "channel", { buf = buf })
+  if not (ok and chan and chan > 0) then
+    return false
+  end
+  return (pcall(vim.fn.chansend, chan, table.concat(lines, "\r") .. "\r"))
+end
+
+--- What a terminal's shell is running: the name of a process it started, or
+--- nil at the prompt.
+---@param buf integer
+---@return string|nil
+function M.running(buf)
+  if not M.term_alive(buf) then
+    return nil
+  end
+  local ok, pid = pcall(vim.fn.jobpid, vim.bo[buf].channel)
+  if not ok then
+    return nil
+  end
+  local got, children = pcall(vim.api.nvim_get_proc_children, pid)
+  for _, child in ipairs(got and children or {}) do
+    local info = vim.api.nvim_get_proc(child)
+    local name = info and info.name or "a process"
+    -- The console Windows gives every program is not something it runs.
+    if name:lower() ~= "conhost.exe" then
+      return name
+    end
+  end
+  return nil
+end
+
+--- Run `action`, asking first when that would end something running in `t`.
+---@param t table terminal entry
+---@param verb string "Close" | "Restart"
+---@param action fun()
+function M.unless_busy(t, verb, action)
+  local running = M.running(t.buf)
+  if not running then
+    action()
+    return
+  end
+  vim.ui.select({ verb .. " it", "Keep it running" }, {
+    prompt = ('"%s" is running %s'):format(t.name, running),
+  }, function(_, choice)
+    if choice == 1 then
+      action()
+    end
+  end)
+end
+
 function M.reset_panel_handles()
   state.ui.sidebar_buf = nil
   state.ui.sidebar_win = nil

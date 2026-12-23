@@ -2,6 +2,8 @@ local api = vim.api
 local fn = vim.fn
 
 local nvim_utils = require("utils.nvim")
+local updates = require("custom.pack_manager.updates")
+local text = require("ui.text")
 
 local M = {}
 
@@ -18,6 +20,11 @@ local state = {
   tab = "details",
   metrics = {},
   close_on_action = false,
+  updates_only = false,
+  info = {}, -- plugin name -> revisions (updates.lua)
+  logs = {}, -- plugin name -> what its update brings (updates.lua)
+  failed = {}, -- plugin name -> why it could not be checked
+  checking = nil, -- "12/47" while checking
   wins = {},
   bufs = {},
   augroup = nil,
@@ -164,16 +171,15 @@ local function build_config_index()
 end
 
 local function safe_pack_get()
-  local ok, plugins = pcall(vim.pack.get, nil, { info = true })
+  -- Without `info`: that runs Git several times for every plugin, and waits.
+  -- With fifty of them the editor stood still for over ten seconds.
+  -- inspect() below learns the same in the background.
+  local ok, plugins = pcall(vim.pack.get, nil, { info = false })
   if not ok then
     vim.notify("vim.pack.get() failed: " .. tostring(plugins), vim.log.levels.ERROR)
     return {}
   end
   return plugins
-end
-
-local function count(list)
-  return type(list) == "table" and #list or 0
 end
 
 local function bool_text(value)
@@ -186,7 +192,20 @@ local function enrich_plugins()
   state.index = build_config_index()
 
   local plugins = safe_pack_get()
+  for _, plugin in ipairs(plugins) do
+    local known = state.info[plugin.spec.name]
+    if known then
+      plugin.rev, plugin.rev_to = known.rev or plugin.rev, known.rev_to
+    end
+    plugin._refs = known or {}
+  end
+  local function pending(plugin)
+    return plugin.rev_to ~= nil and plugin.rev_to ~= plugin.rev
+  end
   table.sort(plugins, function(a, b)
+    if pending(a) ~= pending(b) then
+      return pending(a)
+    end
     if a.active ~= b.active then
       return a.active and not b.active
     end
@@ -205,10 +224,11 @@ local function enrich_plugins()
       config = configs,
       config_count = #configs,
       lock_rev = locked.rev,
-      branches_count = count(plugin.branches),
-      tags_count = count(plugin.tags),
+      branches_count = plugin._refs.branches,
+      tags_count = plugin._refs.tags,
       on_disk = on_disk,
       build = configs[1] and configs[1].build or nil,
+      has_update = plugin.rev_to ~= nil and plugin.rev_to ~= plugin.rev,
       lock_mismatch = locked.rev ~= nil and plugin.rev ~= nil and locked.rev ~= plugin.rev,
     }
     return plugin
@@ -221,12 +241,16 @@ local function enrich_plugins()
     configless = 0,
     lock_mismatch = 0,
     missing_path = 0,
+    updates = 0,
   }
   for _, plugin in ipairs(state.plugins) do
     if plugin.active then
       metrics.active = metrics.active + 1
     else
       metrics.inactive = metrics.inactive + 1
+    end
+    if plugin._pm.has_update then
+      metrics.updates = metrics.updates + 1
     end
     if plugin._pm.config_count == 0 then
       metrics.configless = metrics.configless + 1
@@ -263,7 +287,11 @@ end
 local function apply_filter()
   state.filtered = {}
   for _, plugin in ipairs(state.plugins) do
-    if (not state.active_only or plugin.active) and plugin_matches(plugin, state.query) then
+    if
+      (not state.active_only or plugin.active)
+      and (not state.updates_only or plugin._pm.has_update)
+      and plugin_matches(plugin, state.query)
+    then
       table.insert(state.filtered, plugin)
     end
   end
@@ -279,6 +307,9 @@ local function current_plugin()
 end
 
 local function close()
+  if state.augroup then
+    pcall(api.nvim_clear_autocmds, { group = state.augroup })
+  end
   for _, win in pairs(state.wins) do
     if win and api.nvim_win_is_valid(win) then
       pcall(api.nvim_win_close, win, true)
@@ -293,21 +324,49 @@ local function close()
   state.bufs = {}
 end
 
+---What the update of a plugin holds, in a few cells: "↑12", "↑3 !" when
+---something in it breaks, "?" when it could not be checked.
+local function update_badge(plugin)
+  local name = plugin.spec.name
+  if state.failed[name] then
+    return "?", "PackManagerDanger"
+  end
+  if not plugin._pm.has_update then
+    return "", nil
+  end
+  local log = state.logs[name]
+  if not log then
+    return "↑", "PackManagerWarn"
+  end
+  if log.breaking > 0 then
+    return ("↑%d !"):format(#log.commits), "PackManagerDanger"
+  end
+  return ("↑%d"):format(#log.commits), "PackManagerWarn"
+end
+
+---The line above the list: how much there is, and what is being shown.
+local function summary()
+  local parts = { ("%d plugins"):format(state.metrics.total or 0) }
+  if state.checking then
+    parts[#parts + 1] = "checking " .. state.checking
+  elseif (state.metrics.updates or 0) > 0 then
+    parts[#parts + 1] = state.metrics.updates == 1 and "1 update" or (state.metrics.updates .. " updates")
+  end
+  if state.active_only then
+    parts[#parts + 1] = "active only"
+  end
+  if state.updates_only then
+    parts[#parts + 1] = "updates only"
+  end
+  if state.query ~= "" then
+    parts[#parts + 1] = "/" .. state.query
+  end
+  return " " .. table.concat(parts, " · ")
+end
+
 function M.get_statusline()
-  local mode = state.active_only and "active" or "all"
   local plugin = current_plugin()
-  local selected = plugin and plugin.spec.name or "none"
-  local action_mode = state.close_on_action and "close" or "stay"
-  return table.concat({
-    string.format(" %d/%d shown", #state.filtered, #state.plugins),
-    string.format("mode:%s", mode),
-    "tab:" .. state.tab,
-    "actions:" .. action_mode,
-    state.query ~= "" and ("query:" .. state.query) or "query:<none>",
-    "selected:" .. selected,
-    "%=",
-    " 1 details  2 update  3 check  p toggle-close  u update  U all  O offline  L lockfile  e config  o repo  / filter  q close ",
-  }, "  ")
+  return (plugin and " " .. plugin.spec.name or "") .. summary()
 end
 
 local function update_statusline()
@@ -320,25 +379,30 @@ local function render_list()
     return
   end
 
-  local lines = {
-    " Plugins",
-    "",
-  }
+  local lines = { summary(), "" }
   local meta = {}
+  local width = state.wins.list and api.nvim_win_is_valid(state.wins.list) and api.nvim_win_get_width(state.wins.list)
+    or 40
 
   if #state.filtered == 0 then
-    lines[#lines + 1] = "  No plugins match the current filter."
+    lines[#lines + 1] = state.updates_only and "  Nothing to update. c checks again."
+      or "  No plugins match. / changes the filter."
     meta[#meta + 1] = { row = #lines - 1, kind = "muted" }
   else
     for i, plugin in ipairs(state.filtered) do
       local icon = plugin.active and "●" or "○"
       local mark = i == state.selection and "▌" or " "
-      local text = string.format("%s %s %-28s %s", mark, icon, plugin.spec.name, plugin._pm.version)
-      lines[#lines + 1] = text
+      local badge, badge_hl = update_badge(plugin)
+      local name = text.pad_right(text.truncate(plugin.spec.name, width - 13), width - 13)
+      local head = ("%s %s "):format(mark, icon)
+      lines[#lines + 1] = head .. name .. " " .. badge
       meta[#meta + 1] = {
         row = #lines - 1,
         selected = i == state.selection,
         active = plugin.active,
+        name_start = #head,
+        name_end = #head + #name,
+        badge_hl = badge_hl,
       }
     end
   end
@@ -350,10 +414,14 @@ local function render_list()
 
   require("ui.render").add_highlight(buf, NS, "PackManagerSection", 0, 0, -1)
   for _, item in ipairs(meta) do
-    local group = item.active and "PackManagerOk" or "PackManagerMuted"
-    require("ui.render").add_highlight(buf, NS, group, item.row, 2, 3)
-    require("ui.render").add_highlight(buf, NS, "PackManagerAccent", item.row, 4, 32)
-    require("ui.render").add_highlight(buf, NS, "PackManagerValue", item.row, 33, -1)
+    if item.name_start then
+      local group = item.active and "PackManagerOk" or "PackManagerMuted"
+      require("ui.render").add_highlight(buf, NS, group, item.row, 0, item.name_start)
+      require("ui.render").add_highlight(buf, NS, "PackManagerAccent", item.row, item.name_start, item.name_end)
+      if item.badge_hl then
+        require("ui.render").add_highlight(buf, NS, item.badge_hl, item.row, item.name_end, #lines[item.row + 1])
+      end
+    end
     if item.selected then
       require("ui.render").add_highlight(buf, NS, "PackManagerCursor", item.row, 0, -1)
     end
@@ -381,7 +449,7 @@ end
 local function render_tabs(lines, hls)
   local labels = {
     { key = "details", label = "[1] Details" },
-    { key = "update", label = "[2] Update" },
+    { key = "update", label = "[2] Changes" },
     { key = "check", label = "[3] Check" },
   }
 
@@ -426,8 +494,8 @@ local function render_details_tab(plugin, lines, hls)
     bool_text(plugin._pm.on_disk),
     plugin._pm.on_disk and "PackManagerOk" or "PackManagerDanger"
   )
-  append_kv(lines, hls, "Branches", tostring(plugin._pm.branches_count))
-  append_kv(lines, hls, "Tags", tostring(plugin._pm.tags_count))
+  append_kv(lines, hls, "Branches", tostring(plugin._pm.branches_count or "…"))
+  append_kv(lines, hls, "Tags", tostring(plugin._pm.tags_count or "…"))
   append_kv(lines, hls, "Build", plugin._pm.build or "none")
 
   lines[#lines + 1] = ""
@@ -465,33 +533,55 @@ local function render_update_tab(plugin, lines, hls)
   append_kv(lines, hls, "Build Hook", plugin._pm.build or "none")
 
   lines[#lines + 1] = ""
-  add_line(lines, hls, " Actions", "PackManagerSection")
-  add_line(lines, hls, " u  update selected plugin now", "PackManagerHint")
-  add_line(lines, hls, " O  open offline review for selected plugin", "PackManagerHint")
-  add_line(lines, hls, " L  sync selected plugin to lockfile target", "PackManagerHint")
-  add_line(lines, hls, " U  update every managed plugin", "PackManagerHint")
-  add_line(lines, hls, " x  delete selected inactive plugin", "PackManagerHint")
+  local name = plugin.spec.name
+  if state.failed[name] then
+    add_line(lines, hls, " Could not be checked", "PackManagerDanger")
+    for line in state.failed[name]:gmatch("[^\r\n]+") do
+      add_line(lines, hls, " " .. line, "PackManagerMuted")
+    end
+    return
+  end
+  if not plugin._pm.has_update then
+    add_line(lines, hls, " Up to date, as of the last check. c checks again.", "PackManagerOk")
+    return
+  end
 
-  lines[#lines + 1] = ""
-  add_line(lines, hls, " Workflow Notes", "PackManagerSection")
-  add_line(
-    lines,
-    hls,
-    " Review tabs and lockfiles are inspired by lazy.nvim and mini.deps snapshot-style flows.",
-    "PackManagerMuted"
-  )
-  add_line(
-    lines,
-    hls,
-    " vim.pack's native review buffer remains the source of truth for confirming changes.",
-    "PackManagerMuted"
-  )
-  add_line(
-    lines,
-    hls,
-    " For plugin source/version switches, update lua/plugins first, then use offline or lockfile sync.",
-    "PackManagerMuted"
-  )
+  local log = state.logs[name]
+  if not log then
+    add_line(lines, hls, " Reading what changed…", "PackManagerMuted")
+    return
+  end
+  if log.err then
+    add_line(lines, hls, " " .. log.err, "PackManagerDanger")
+    return
+  end
+  if #log.commits == 0 then
+    -- The pending revision is behind this one: a pin or a rewritten branch.
+    add_line(lines, hls, " Goes back to an earlier revision, " .. plugin.rev_to:sub(1, 8) .. ".", "PackManagerWarn")
+    return
+  end
+
+  local function list(title, want_breaking, group)
+    local shown = false
+    for _, commit in ipairs(log.commits) do
+      if commit.breaking == want_breaking then
+        if not shown then
+          add_line(lines, hls, title, group)
+          shown = true
+        end
+        local row = #lines
+        lines[#lines + 1] = (" %s  %s"):format(commit.hash, commit.subject)
+        hls[#hls + 1] = { row = row, start_col = 1, end_col = 1 + #commit.hash, group = "PackManagerMuted" }
+        hls[#hls + 1] = { row = row, start_col = 2 + #commit.hash, end_col = #lines[#lines], group = "PackManagerCode" }
+      end
+    end
+    if shown then
+      lines[#lines + 1] = ""
+    end
+  end
+  list((" ! %d breaking"):format(log.breaking), true, "PackManagerDanger")
+  list((" %s, newest %s"):format(require("ui.format").plural(#log.commits - log.breaking, "other change"), log.commits[1].age), false, "PackManagerSection")
+  add_line(lines, hls, " u reviews and applies this update · L returns to the lockfile", "PackManagerHint")
 end
 
 local function render_check_tab(plugin, lines, hls)
@@ -534,11 +624,6 @@ local function render_check_tab(plugin, lines, hls)
   add_line(lines, hls, string.format(" lock drift count   %d", state.metrics.lock_mismatch or 0), "PackManagerValue")
   add_line(lines, hls, string.format(" missing paths      %d", state.metrics.missing_path or 0), "PackManagerValue")
 
-  lines[#lines + 1] = ""
-  add_line(lines, hls, " Manager Ideas Carried Over", "PackManagerSection")
-  add_line(lines, hls, " lazy.nvim-style details and quick navigation", "PackManagerMuted")
-  add_line(lines, hls, " mini.deps-style snapshot/lock awareness and cleanup mindset", "PackManagerMuted")
-  add_line(lines, hls, " packer-style update/build hook visibility", "PackManagerMuted")
 end
 
 local function render_detail()
@@ -590,6 +675,99 @@ local function refresh()
   update_statusline()
 end
 
+local function is_open()
+  return state.wins.frame ~= nil and api.nvim_win_is_valid(state.wins.frame)
+end
+
+---Read the commits of every pending update, then show them.
+local function load_logs()
+  local pending = vim.tbl_filter(function(plugin)
+    return plugin._pm.has_update and not state.logs[plugin.spec.name]
+  end, state.plugins)
+  if #pending == 0 then
+    return
+  end
+  updates.logs(pending, function(logs)
+    state.logs = vim.tbl_extend("force", state.logs, logs)
+    if is_open() then
+      render_list()
+      render_detail()
+    end
+  end)
+end
+
+---Learn where every plugin stands, then show it.
+---@param done fun()|nil
+local function inspect(done)
+  local plugins = {}
+  for _, plugin in ipairs(state.plugins) do
+    if plugin._pm.on_disk then
+      plugins[#plugins + 1] = { name = plugin.spec.name, path = plugin.path, version = plugin.spec.version }
+    end
+  end
+  updates.inspect(plugins, function(info)
+    state.info = info
+    if not is_open() then
+      enrich_plugins()
+    else
+      -- Plugins with updates move up: stay on the one that is selected.
+      local selected = current_plugin()
+      enrich_plugins()
+      apply_filter()
+      for i, candidate in ipairs(state.filtered) do
+        if selected and candidate.spec.name == selected.spec.name then
+          state.selection = i
+        end
+      end
+      render_list()
+      render_detail()
+      load_logs()
+    end
+    if done then
+      done()
+    end
+  end)
+end
+
+---Ask every plugin's source for news, in the background.
+local function check_updates()
+  if state.checking then
+    return
+  end
+  local plugins = {}
+  for _, plugin in ipairs(state.plugins) do
+    if plugin._pm.on_disk then
+      plugins[#plugins + 1] = { name = plugin.spec.name, path = plugin.path }
+    end
+  end
+  state.checking = "0/" .. #plugins
+  render_list()
+  updates.fetch(plugins, function(done, total)
+    state.checking = done .. "/" .. total
+    if is_open() then
+      render_list()
+    end
+  end, function(failed)
+    state.checking, state.failed, state.logs = nil, failed, {}
+    inspect(function()
+      local n = state.metrics.updates or 0
+      local failures = vim.tbl_count(failed)
+      vim.notify(
+        (n == 0 and "Plugins are up to date" or n == 1 and "1 plugin has an update" or (n .. " plugins have updates"))
+          .. (failures > 0 and (" · " .. failures .. " could not be checked") or ""),
+        failures > 0 and vim.log.levels.WARN or vim.log.levels.INFO,
+        { title = "Pack Manager" }
+      )
+    end)
+  end)
+end
+
+local function toggle_updates_only()
+  state.updates_only = not state.updates_only
+  state.selection = 1
+  refresh()
+end
+
 local function resize()
   if not (state.wins.frame and api.nvim_win_is_valid(state.wins.frame)) then
     return
@@ -635,9 +813,19 @@ local function focus_list()
   end
 end
 
+local focus_detail_or_list
+
 local function focus_detail()
   if state.wins.detail and api.nvim_win_is_valid(state.wins.detail) then
     api.nvim_set_current_win(state.wins.detail)
+  end
+end
+
+focus_detail_or_list = function()
+  if api.nvim_get_current_win() == state.wins.detail then
+    focus_list()
+  else
+    focus_detail()
   end
 end
 
@@ -770,8 +958,9 @@ local function show_help()
     " Pack Manager Keys ",
     "",
     " j / k / <Down> / <Up>   move selection",
-    " <CR> or <Tab>           focus detail pane",
-    " <S-Tab>                 focus plugin list",
+    " <CR> / <Tab>            details / the other pane",
+    " c                       check every plugin for updates",
+    " s                       show only plugins with updates",
     " r                       refresh data from vim.pack.get()",
     " /                       set text filter",
     " a                       toggle active-only mode",
@@ -789,7 +978,8 @@ local function show_help()
     " Notes ",
     " vim.pack update review opens in Neovim's native confirmation tab.",
     " This UI reads your lua/plugins/*.lua files to show config context.",
-    " Messages and prompts are designed to work nicely with your enabled ui2.",
+    " ↑3  three commits to come    !  something in them breaks",
+    " ●   loaded    ○  installed, not loaded    ?  could not be checked",
   }
 
   local buf = require("ui.buffer").create_raw(false, true)
@@ -857,7 +1047,7 @@ local function attach_keymaps()
       end,
       "Previous plugin",
     },
-    { "r", refresh, "Refresh" },
+    { "r", function() refresh() inspect() end, "Refresh" },
     { "/", set_query, "Filter" },
     { "a", toggle_active_only, "Active only" },
     {
@@ -914,7 +1104,9 @@ local function attach_keymaps()
     { "o", open_repo, "Open repo" },
     { "x", delete_selected, "Delete inactive plugin" },
     { "<CR>", focus_detail, "Focus detail" },
-    { "<Tab>", focus_detail, "Focus detail" },
+    { "<Tab>", focus_detail_or_list, "Other pane" },
+    { "c", check_updates, "Check for updates" },
+    { "s", toggle_updates_only, "Only plugins with updates" },
     { "?", show_help, "Help" },
   }
 
@@ -980,7 +1172,7 @@ function M.open()
     border = "rounded",
     title = TITLE,
     title_pos = "center",
-    footer = " 1 details  2 update  3 check  p toggle-close  u update  U all  O offline  L lockfile  e config  o repo  / filter  q close ",
+    footer = " c check · u update · U all · s only updates · / filter · 1-3 tabs · ? keys · q close ",
     footer_pos = "center",
   })
   local list_win = require("ui.window").open_raw(list_buf, true, {
@@ -1030,6 +1222,17 @@ function M.open()
   attach_keymaps()
   refresh()
   focus_list()
+  inspect()
+
+  -- The three windows are one: closing any of them closes them all.
+  for _, win in pairs(state.wins) do
+    api.nvim_create_autocmd("WinClosed", {
+      group = state.augroup,
+      pattern = tostring(win),
+      once = true,
+      callback = vim.schedule_wrap(close),
+    })
+  end
 end
 
 function M.setup()
@@ -1045,7 +1248,8 @@ function M.setup()
     group = vim.api.nvim_create_augroup("custom_pack_manager_sync", { clear = true }),
     callback = function()
       if state.wins.frame and api.nvim_win_is_valid(state.wins.frame) then
-        vim.schedule(refresh)
+        state.logs = {}
+        vim.schedule(inspect)
       end
     end,
   })

@@ -18,7 +18,14 @@ local function bar_for(t, hints)
   local alive = utils.term_alive(t.buf)
   local dot = alive and "●" or "○"
   local dot_hl = alive and "TermManagerWinbarDot" or "TermManagerDead"
-  local profname = profile.name or "shell"
+  -- Names are text here, not statusline items.
+  local function plain(text)
+    return (tostring(text):gsub("%%", "%%%%"))
+  end
+  local profname = plain(profile.name or "shell")
+  if not alive and t.exit_code then
+    profname = profname .. (t.exit_code == 0 and " · finished" or (" · exited " .. t.exit_code))
+  end
 
   -- Venv indicator
   local venv_str = ""
@@ -28,9 +35,9 @@ local function bar_for(t, hints)
 
   local mode_str = ""
   if state.display_mode == "float" then
-    mode_str = " %%#TermManagerWinbarHint#[float]%%*"
+    mode_str = " %#TermManagerWinbarHint#[float]%*"
   elseif state.split_mode then
-    mode_str = " %%#TermManagerWinbarHint#[split]%%*"
+    mode_str = " %#TermManagerWinbarHint#[split]%*"
   end
 
   return string.format(
@@ -38,7 +45,7 @@ local function bar_for(t, hints)
     dot_hl,
     dot,
     icon,
-    t.name,
+    plain(t.name),
     profname,
     venv_str,
     mode_str,

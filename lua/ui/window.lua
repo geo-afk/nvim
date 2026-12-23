@@ -91,7 +91,14 @@ local typed_namespace = vim.api.nvim_create_namespace('UiTyped')
 --- Watches keys only while such a panel exists.
 local function read_unmapped()
   vim.on_key(function(_, typed)
-    if next(pasters) == nil then return vim.on_key(nil, typed_namespace) end
+    if next(pasters) == nil then
+      -- Later, and answering nothing: what this returns is taken as what to do
+      -- with the key, and anything but nil or '' is an error that loses it.
+      vim.schedule(function()
+        if next(pasters) == nil then vim.on_key(nil, typed_namespace) end
+      end)
+      return
+    end
     if not typed or not typed:find('^[\194-\244][\128-\191]') then return end
     local handler = pasters[vim.api.nvim_get_current_buf()]
     if not handler or vim.api.nvim_get_mode().mode ~= 'n' then return end

@@ -55,6 +55,12 @@ function M.setup()
   vim.keymap.set("x", "<leader>zs", function()
     require("custom.terminal_manager").send_selection()
   end, { desc = "terminal: send selection" })
+  vim.keymap.set("n", "<leader>zs", function()
+    require("custom.terminal_manager").send_line()
+  end, { desc = "terminal: send line" })
+  vim.keymap.set("n", "<leader>zr", function()
+    require("custom.terminal_manager").send_last()
+  end, { desc = "terminal: send last again" })
 
   -- ── Commands ──────────────────────────────────────────────────────────────
   vim.api.nvim_create_user_command("TerminalNew", function(opts)

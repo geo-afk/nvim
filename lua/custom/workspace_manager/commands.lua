@@ -113,7 +113,7 @@ function M.setup()
   end, { nargs = "?", desc = "Rename the most recently stashed item" })
 
   vim.api.nvim_create_user_command("WorkspaceTerminate", function(cmd_opts)
-    actions.terminate(parse_id(cmd_opts.args))
+    actions.confirm_terminate(parse_id(cmd_opts.args))
   end, {
     nargs = "?",
     complete = complete_ids,

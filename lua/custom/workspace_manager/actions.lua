@@ -306,6 +306,27 @@ function M.terminate(id)
   return true
 end
 
+--- `terminate`, asked for by a person: it ends a process, so ask first.
+---@param id integer|nil
+---@param done fun(terminated: boolean)|nil
+function M.confirm_terminate(id, done)
+  local state = require("custom.workspace_manager.state")
+  local item = id and state.get(id) or state.peek()
+  if not item then
+    vim.notify("Workspace: nothing stashed", vim.log.levels.INFO)
+    return
+  end
+  vim.ui.select({ "End it", "Keep it" }, { prompt = 'End "' .. item.label .. '"?' }, function(_, choice)
+    local yes = choice == 1
+    if yes then
+      M.terminate(item.id)
+    end
+    if done then
+      done(yes)
+    end
+  end)
+end
+
 function M.rename(id, name)
   local state = require("custom.workspace_manager.state")
   local item = id and state.get(id) or state.peek()

@@ -138,6 +138,7 @@ end
 --- Browser key bindings:
 ---   <CR>       assign a keymap to the capability on the current line
 ---   f          toggle "hide already-mapped capabilities"
+---   x          remove a binding made here
 ---   d          toggle the Discovered Capabilities section
 ---   q / <Esc>  close
 ---
@@ -156,13 +157,13 @@ function M.open(client, bufnr, opts)
   local function build_display()
     local lines = {}
     local entries = {}
-    local existing = M.get_existing_map(bufnr, active_keys)
+    local existing = M.get_existing_map(client, bufnr, active_keys, opts.persist and opts._store or nil)
 
     -- Header bar
     table.insert(
       lines,
       string.format(
-        "  Client: %s  |  known: %d  |  discovered: %d" .. "  |  [f] mapped  [d] discovered  [<CR>] map  [q] close",
+        "  Client: %s  |  known: %d  |  discovered: %d" .. "  |  [<CR>] map  [x] unmap  [f] mapped  [d] discovered  [q] close",
         client.name,
         #active_keys,
         #discovered
@@ -184,7 +185,7 @@ function M.open(client, bufnr, opts)
 
       if show_mapped or not mapped then
         local icon = mapped and "* " or "o "
-        local hint = mapped and string.format("  [bound: %s]", mapped.lhs)
+        local hint = mapped and string.format("  [%s: %s]", mapped.lhs, mapped.saved and "bound here" or mapped.map.desc or "in use")
           or string.format("  [suggested: %s]", def.suggested)
         local label = def.label
         local line = string.format("  %s%-30s  %-38s%s", icon, label, def.description, hint)
@@ -309,6 +310,21 @@ function M.open(client, bufnr, opts)
     refresh()
   end, mo)
 
+  nvim_utils.buf_map(fbuf, "n", "x", function()
+    local entry = current_entry()
+    local bound = entry and M.get_existing_map(client, bufnr, { entry.cap_key }, opts._store)[entry.cap_key]
+    if not entry or entry.is_discovered or not (bound and bound.saved) then
+      vim.notify("[lsp-keymapper] Only bindings made here can be removed here.", vim.log.levels.INFO)
+      return
+    end
+    for buffer in pairs(client.attached_buffers or { [bufnr] = true }) do
+      keymaps.unset(buffer, entry.def.modes, bound.lhs)
+    end
+    opts._store.delete(client.name, entry.cap_key)
+    vim.notify(("[lsp-keymapper] Removed %s from %s"):format(bound.lhs, entry.def.label), vim.log.levels.INFO)
+    refresh()
+  end, mo)
+
   nvim_utils.buf_map(fbuf, "n", "<CR>", function()
     local entry = current_entry()
     if not entry then
@@ -348,7 +364,7 @@ end
 --- @param opts     table
 --- @param on_done  function|nil
 function M.prompt_and_bind(client, bufnr, cap_key, def, opts, on_done)
-  local prompt = string.format("[lsp-keymapper] Bind '%s' - enter key (e.g. <leader>cd), blank to skip: ", def.label)
+  local prompt = ("Key for %s (such as <leader>cd)"):format(def.label)
 
   vim.ui.input({ prompt = prompt, default = def.suggested or "" }, function(input)
     if not input or input == "" then
@@ -359,55 +375,67 @@ function M.prompt_and_bind(client, bufnr, cap_key, def, opts, on_done)
       return
     end
 
-    for _, mode in ipairs(def.modes) do
-      local conflict = keymaps.find_conflict(input, mode, bufnr)
-      if conflict then
-        vim.notify(
-          string.format(
-            "[lsp-keymapper] Warning: '%s' (%s) already mapped -> %s",
-            input,
-            mode,
-            keymaps.describe(conflict)
-          ),
-          vim.log.levels.WARN
-        )
+    local function bind()
+      keymaps.set(bufnr, def.modes, input, def.fn, def.label)
+      if opts.persist then
+        opts._store.save(client.name, cap_key, input)
+      end
+      vim.notify(string.format("[lsp-keymapper] Bound '%s' -> %s", input, def.label), vim.log.levels.INFO)
+      if on_done then
+        on_done()
       end
     end
 
-    keymaps.set(bufnr, def.modes, input, def.fn, def.label)
-
-    if opts.persist then
-      opts._store.save(client.name, cap_key, input)
+    local conflict
+    for _, mode in ipairs(def.modes) do
+      conflict = conflict or keymaps.find_conflict(input, mode, bufnr)
     end
-
-    vim.notify(string.format("[lsp-keymapper] Bound '%s' -> %s", input, def.label), vim.log.levels.INFO)
-
-    if on_done then
-      on_done()
+    if not conflict or conflict.desc == def.label then
+      bind()
+      return
     end
+    -- Ask before taking a key over, not after.
+    vim.ui.select({ "Use it here instead", "Choose another key" }, {
+      prompt = ("%s is taken: %s"):format(input, keymaps.describe(conflict)),
+    }, function(_, choice)
+      if choice == 1 then
+        bind()
+      elseif choice == 2 then
+        M.prompt_and_bind(client, bufnr, cap_key, def, opts, on_done)
+      elseif on_done then
+        on_done()
+      end
+    end)
   end)
 end
 
---- Return a table of cap_key -> existing keymap entry for already-mapped caps.
+--- Return a table of cap_key -> what is bound for it: the key chosen here
+--- before, or whatever sits on the suggested one.
 ---
+--- @param client    vim.lsp.Client
 --- @param bufnr     integer
 --- @param cap_keys  string[]
---- @return table<string, vim.api.keyset.get_keymap>
-function M.get_existing_map(bufnr, cap_keys)
-  local all_maps = keymaps.get_buf_keymaps(bufnr, { "n", "v", "i" })
-  local result = {}
+--- @param store     table|nil
+--- @return table<string, {lhs: string, map: table, saved: boolean}>
+function M.get_existing_map(client, bufnr, cap_keys, store)
+  local saved = {}
+  for _, entry in ipairs(store and store.load(client.name) or {}) do
+    saved[entry.cap_key] = entry.lhs
+  end
 
+  local result = {}
   for _, cap_key in ipairs(cap_keys) do
     local def = caps.registry[cap_key]
-    for _, mode in ipairs(def.modes) do
-      local lookup = mode .. def.suggested
-      if all_maps[lookup] then
-        result[cap_key] = all_maps[lookup]
-        break
+    for _, lhs in ipairs({ saved[cap_key] or false, def.suggested or false }) do
+      for _, mode in ipairs(lhs and not result[cap_key] and def.modes or {}) do
+        local map = keymaps.lookup(lhs, mode, bufnr)
+        if map then
+          result[cap_key] = { lhs = lhs, map = map, saved = lhs == saved[cap_key] }
+          break
+        end
       end
     end
   end
-
   return result
 end
 

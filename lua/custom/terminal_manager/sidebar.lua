@@ -6,6 +6,7 @@
 local state = require("custom.terminal_manager.state")
 local utils = require("custom.terminal_manager.utils")
 local hl_mod = require("custom.terminal_manager.highlights")
+local text = require("ui.text")
 
 local M = {}
 
@@ -66,13 +67,17 @@ function M.render()
       -- Show venv badge if detected
       local venv_badge = ""
       if t.venv and t.venv.display then
-        venv_badge = " " .. t.venv.display:sub(1, 2) -- just the emoji
+        venv_badge = " " .. (t.venv.display:match("^%S+") or "") -- just the symbol
+      end
+      -- What a finished shell answered, when it was not fine.
+      if not alive and (t.exit_code or 0) ~= 0 then
+        venv_badge = venv_badge .. " exit " .. t.exit_code
       end
 
-      local max_name = math.max(1, w - 9 - #venv_badge)
+      local max_name = math.max(1, w - 9 - text.width(venv_badge))
       local name = t.name
-      if #name > max_name then
-        name = name:sub(1, max_name - 1) .. "…"
+      if text.width(name) > max_name then
+        name = text.truncate(name, max_name)
       end
 
       lines[row] = string.format("  %s%s %s %s%s", arrow, dot, icon, name, venv_badge)
@@ -86,7 +91,7 @@ function M.render()
         hls[#hls + 1] = { row - 1, 2, 5, "TermManagerWinbarHint" }
       end
 
-      local dot_col = 4
+      local dot_col = 2 + #arrow
       local dot_hl = alive and hl_mod.accent_hl((t.profile or {}).color) or "TermManagerDead"
       hls[#hls + 1] = { row - 1, dot_col, dot_col + 3, dot_hl }
 
@@ -108,10 +113,10 @@ function M.render()
     for _, km in ipairs(km_list) do
       local icon = km.icon or "$"
       local km_str = km.keymap
-      local avail = math.max(1, w - 4 - #km_str - #icon - 3)
+      local avail = math.max(1, w - 4 - text.width(km_str) - text.width(icon) - 3)
       local name = km.name
-      if #name > avail then
-        name = name:sub(1, avail - 1) .. "…"
+      if text.width(name) > avail then
+        name = text.truncate(name, avail)
       end
       lines[row] = string.format("  %s  %s %s", km_str, icon, name)
       hls[#hls + 1] = { row - 1, 2, 2 + #km_str, "SpecialKey" }
@@ -212,8 +217,11 @@ end
 
 function M.delete()
   local idx = M.cursor_term_idx()
-  if idx then
-    require("custom.terminal_manager").delete_term(state.terminals[idx].id)
+  local t = idx and state.terminals[idx]
+  if t then
+    utils.unless_busy(t, "Close", function()
+      require("custom.terminal_manager").delete_term(t.id)
+    end)
   end
 end
 
@@ -236,8 +244,11 @@ end
 
 function M.restart()
   local idx = M.cursor_term_idx()
-  if idx then
-    require("custom.terminal_manager.terminal").restart(state.terminals[idx])
+  local t = idx and state.terminals[idx]
+  if t then
+    utils.unless_busy(t, "Restart", function()
+      require("custom.terminal_manager.terminal").restart(t)
+    end)
   end
 end
 

@@ -231,18 +231,26 @@ function M.setup()
 
   local group = vim.api.nvim_create_augroup("SwagHighlight", { clear = true })
 
-  vim.api.nvim_create_autocmd({ "FileType", "BufEnter", "TextChanged", "InsertLeave" }, {
+  vim.api.nvim_create_autocmd("FileType", {
     group = group,
     pattern = "go",
     callback = function(ev)
       debounced_highlight(ev.buf)
     end,
   })
+  -- For these events a pattern is a file name, not a filetype.
+  vim.api.nvim_create_autocmd({ "BufEnter", "TextChanged", "InsertLeave" }, {
+    group = group,
+    callback = function(ev)
+      if vim.bo[ev.buf].filetype == "go" then
+        debounced_highlight(ev.buf)
+      end
+    end,
+  })
 
   -- Release per-buffer timers to avoid libuv handle leaks.
   vim.api.nvim_create_autocmd({ "BufDelete", "BufWipeout" }, {
     group = group,
-    pattern = "*.go",
     callback = function(ev)
       cleanup_timer(ev.buf)
     end,

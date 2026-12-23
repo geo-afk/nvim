@@ -299,6 +299,17 @@ Hand-rolled, high-performance UI components with component-level dirty tracking.
 
 ### `custom.terminal_manager`
 VS Code-style managed terminal panel with profiles, virtualenv detection, and sidebar list.
+- `<leader>zs` sends the line or selection to the terminal, opening one if needed;
+  `<leader>zr` sends the last thing again.
+- Closing or restarting a terminal asks first when something is running in it.
+
+### `custom.pack_manager`
+`<leader>pp`. `c` checks every plugin for updates in the background, `s` shows only
+those with one, and the Changes tab lists what each brings, breaking changes first.
+`u` opens `vim.pack`'s own review before anything is applied.
+
+### `custom.code_action`
+`<leader>ca` lists the actions here; `<leader>c.` applies the obvious fix directly.
 
 *(See `lua/custom/`, `lua/ported/` and `lua/ui/` for the rest)*
 

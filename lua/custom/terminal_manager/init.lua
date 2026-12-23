@@ -97,6 +97,8 @@ M.show_profiles = api.show_profiles
 M.add_env_var = api.add_env_var
 M._send_lines = api._send_lines
 M.send_selection = api.send_selection
+M.send_line = api.send_line
+M.send_last = api.send_last
 
 require("custom.terminal_manager.autocmds").setup()
 require("custom.terminal_manager.keymaps").setup()

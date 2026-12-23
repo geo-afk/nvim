@@ -3,38 +3,39 @@
 
 local M = {}
 
---- Retrieve all keymaps currently set in a buffer for the given modes.
---- Returns a flat table keyed by `mode..lhs` for fast lookups.
----
---- @param bufnr   integer  Buffer handle (0 = current)
---- @param modes   string[] Modes to inspect, e.g. { "n", "v" }
---- @return table<string, vim.api.keyset.get_keymap>
-function M.get_buf_keymaps(bufnr, modes)
-  bufnr = bufnr or 0
-  modes = modes or { "n", "v", "i" }
+--- `lhs` as the bytes it is typed as: "<leader>ca" and " ca" are one key.
+--- @param lhs string
+--- @return string
+function M.raw(lhs)
+  return vim.api.nvim_replace_termcodes(lhs, true, true, true)
+end
 
-  local result = {}
-
-  for _, mode in ipairs(modes) do
-    -- Buffer-local maps
-    local buf_maps = vim.api.nvim_buf_get_keymap(bufnr, mode)
-    for _, map in ipairs(buf_maps) do
-      local key = mode .. (map.lhs or "")
-      result[key] = map
-    end
-
-    -- Global maps
-    local global_maps = vim.api.nvim_get_keymap(mode)
-    for _, map in ipairs(global_maps) do
-      local key = mode .. (map.lhs or "")
-      -- Buffer-local takes precedence; do not overwrite if already set
-      if not result[key] then
-        result[key] = map
+--- Find the mapping of `lhs`, however either side spells it.
+--- @param lhs string
+--- @param mode string
+--- @param bufnr integer
+--- @return vim.api.keyset.get_keymap|nil
+function M.lookup(lhs, mode, bufnr)
+  local wanted = M.raw(lhs)
+  -- Buffer-local first: it is the one that answers.
+  for _, maps in ipairs({ vim.api.nvim_buf_get_keymap(bufnr or 0, mode), vim.api.nvim_get_keymap(mode) }) do
+    for _, map in ipairs(maps) do
+      if (map.lhsraw or map.lhs) == wanted or map.lhsrawalt == wanted then
+        return map
       end
     end
   end
+  return nil
+end
 
-  return result
+--- Remove a binding made by `M.set`.
+--- @param bufnr integer
+--- @param modes string[]
+--- @param lhs string
+function M.unset(bufnr, modes, lhs)
+  for _, mode in ipairs(modes) do
+    pcall(vim.keymap.del, mode, lhs, { buffer = bufnr })
+  end
 end
 
 --- Check whether a given key sequence is already mapped in a buffer.
@@ -45,11 +46,7 @@ end
 --- @param bufnr  integer  Buffer handle (0 = current)
 --- @return vim.api.keyset.get_keymap|nil
 function M.find_conflict(lhs, mode, bufnr)
-  bufnr = bufnr or 0
-  local all = M.get_buf_keymaps(bufnr, { mode })
-  -- Normalise by resolving <leader> etc. so comparisons are reliable
-  local normalised = vim.api.nvim_replace_termcodes(lhs, true, false, true)
-  return all[mode .. lhs] or all[mode .. normalised] or nil
+  return M.lookup(lhs, mode, bufnr)
 end
 
 --- Describe a keymap entry as a short human-readable string.
@@ -61,9 +58,9 @@ function M.describe(map)
     return "(none)"
   end
 
-  local rhs = map.rhs or map.callback and "[lua callback]" or "?"
+  local rhs = map.desc or map.rhs or "a Lua function"
   local src = map.buffer and map.buffer ~= 0 and "buf-local" or "global"
-  return string.format("'%s' → %s [%s]", map.lhs, rhs, src)
+  return string.format("%s (%s)", rhs, src)
 end
 
 --- Register a buffer-local keymap for a given LSP action.

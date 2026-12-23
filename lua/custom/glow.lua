@@ -42,6 +42,7 @@ M.config = {
 local state = {
   auto_preview_enabled = false,
   au_group = nil,
+  win = nil, -- the preview on screen
 }
 
 -- ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -114,10 +115,15 @@ local function run_glow(args, opts)
 
   opts = opts or {}
   local cmd = build_cmd(args)
-  return term.create_terminal(cmd, {
+  -- One preview at a time: saving with auto-preview on used to stack them.
+  if state.win and vim.api.nvim_win_is_valid(state.win) then
+    pcall(vim.api.nvim_win_close, state.win, true)
+  end
+  local _, _, win = term.create_terminal(cmd, {
     title = opts.title or "󱗞 Glow Preview",
     on_exit = opts.on_exit,
   })
+  state.win = win
 end
 
 -- ─── Public API ──────────────────────────────────────────────────────────────
@@ -265,11 +271,6 @@ function M.setup(user_config)
       end
     end,
   })
-
-  -- Check availability on startup
-  if not glow_available() then
-    vim.defer_fn(notify_missing, 1000)
-  end
 end
 
 return M

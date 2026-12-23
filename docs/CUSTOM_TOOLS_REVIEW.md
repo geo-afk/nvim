@@ -1,0 +1,46 @@
+# Custom tools: review and improvements
+
+What was checked: every tool under `lua/custom/` except the explorer (reviewed
+separately). `codelens`, `java_hover`, `template`, `autoclose` and `loader` were
+only skimmed, not read line by line; nothing below is a verdict on them.
+
+## Yardsticks
+
+- **vim.pack** (`:h vim.pack`): 0.13 reports the pending revision of each
+  plugin (`rev_to`), and updates are reviewed before they are applied.
+- **toggleterm.nvim**: sends the current line or a selection to a terminal.
+- **snacks.terminal**: shows the state of each terminal in its title.
+- **actions-preview / tiny-code-action**: preview what an action changes, filter
+  by kind.
+- **VS Code**: "Auto Fix", and a question before a busy terminal is killed.
+- **Universal Design**, as far as a terminal goes: never colour alone; say what
+  happened; ask before losing work; the same keys mean the same thing.
+
+## Findings
+
+| Tool | Problem | Change |
+|---|---|---|
+| Terminal manager | Text sent to a terminal ended in `\n`. PowerShell takes that as "new line", not Enter: nothing ran, and lines piled up in reverse. Startup commands too | Send Enter |
+| | Closing a terminal killed whatever ran in it, without asking | Ask when something is running |
+| | Names and emoji cut by bytes; floating title showed raw `%#…#` codes | Cut by width; build the bar properly |
+| | Only a selection could be sent; no way to repeat | Send a line, repeat the last, open a terminal when there is none |
+| | A finished shell looked the same whatever its result | Show the exit code |
+| Plugin manager | Did not say which plugins have updates or what they bring | Check in the background; list commits, breaking ones first |
+| | Opening it froze the editor for 13 s with 47 plugins: Git ran for each before anything was drawn | Opens at once (0.4 s) and fills in; revisions checked against `vim.pack`: all equal |
+| | A third of each tab was notes about other plugin managers | Removed |
+| LSP keymapper | "Bound" was only looked up under the suggested key, and never matched with `<leader>` | Look up the real binding |
+| | A taken key was replaced first and mentioned after; bindings could not be removed | Ask first; `x` removes |
+| Swagger highlighting | Its autocmds matched files *named* "go", so edits were never highlighted | Match the filetype |
+| Code actions | The common case, one obvious fix, took a menu | `<leader>c.` applies it |
+| | Filter needed an exact substring | Fuzzy, as in every other list |
+| Workspace manager | `x` ended a stashed job at once | Ask first |
+| LazyGit | Left a finished window to dismiss; open files went stale | Close on quit; reload changed files; start in the file's repository |
+| Glow | Auto-preview stacked a new window on every save; nagged at start when not installed | Reuse one; say so when it is used |
+
+## Found while testing these
+
+- **The key after any picker or prompt could be lost, and the editor left waiting**
+  (`ui/window.lua`): a cleanup inside `vim.on_key` returned a value, which is an
+  error there. Covered in `ui_spec`.
+- **`q` did not record macros in Git projects**: gitsigns' `on_attach` mapped `q` and
+  `<Esc>` to `:pclose` in every tracked file. Removed.

@@ -62,7 +62,7 @@ end
 --- Open a floating terminal that runs `cmd`.
 --- The window only closes on explicit user action (q / <Esc> in normal mode).
 --- @param cmd   string|string[]
---- @param opts  table?  { title, on_exit, close_on_success } and any key of `config`, for
+--- @param opts  table?  { title, on_exit, close_on_success, cwd } and any key of `config`, for
 ---   this call only. `close_on_success` closes the window when `cmd` exits 0,
 ---   before `on_exit` runs; a failure stays on screen to be read.
 --- @return integer job_id, integer buf, integer win
@@ -102,6 +102,7 @@ function M.create_terminal(cmd, opts)
   local job_id = vim.api.nvim_buf_call(buf, function()
     return vim.fn.jobstart(shell_cmd, {
       term = true,
+      cwd = opts.cwd,
       on_exit = function(_, exit_code)
         -- Terminal buffers cannot accept nvim_buf_set_lines; we feed the
         -- status line through the pty channel instead.

@@ -117,14 +117,5 @@ gitsigns.setup({
 
     -- Text object
     map({ "o", "x" }, "ih", ":<C-U>Gitsigns select_hunk<CR>", "Select hunk")
-
-    -- Escape from preview/popup
-    map("n", "q", function()
-      vim.cmd("pclose")
-    end, "Close preview/popup")
-
-    map("n", "<Esc>", function()
-      vim.cmd("pclose")
-    end, "Close preview/popup (ESC)")
   end,
 })

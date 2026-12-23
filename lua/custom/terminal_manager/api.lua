@@ -258,15 +258,44 @@ function M.add_env_var()
   require("custom.terminal_manager.env").add_env_var()
 end
 
+local last_sent = nil ---@type string[]|nil
+
+--- Send lines to the active terminal, opening one when none is running. Focus
+--- stays where it is.
+---@param lines string[]
 function M._send_lines(lines)
+  last_sent = lines
   local t = utils.find_term(state.active_id)
-  if not (t and utils.term_alive(t.buf)) then
-    vim.notify("TermManager: no active running terminal", vim.log.levels.WARN)
+  if t and utils.send(t.buf, lines) then
     return
   end
-  local ok, chan = pcall(vim.api.nvim_get_option_value, "channel", { buf = t.buf })
-  if ok and chan and chan > 0 then
-    pcall(vim.fn.chansend, chan, table.concat(lines, "\n") .. "\n")
+  local win = vim.api.nvim_get_current_win()
+  M.open()
+  t = utils.find_term(state.active_id)
+  if vim.api.nvim_win_is_valid(win) then
+    vim.api.nvim_set_current_win(win)
+    vim.cmd("stopinsert")
+  end
+  -- The shell reads what is typed ahead once it is up.
+  if not (t and utils.send(t.buf, lines)) then
+    vim.notify("TermManager: could not start a terminal", vim.log.levels.WARN)
+  end
+end
+
+--- Send the line under the cursor.
+function M.send_line()
+  local line = vim.api.nvim_get_current_line()
+  if line:match("%S") then
+    M._send_lines({ line })
+  end
+end
+
+--- Send again what was sent last: run the tests, edit, run them again.
+function M.send_last()
+  if last_sent then
+    M._send_lines(last_sent)
+  else
+    vim.notify("TermManager: nothing has been sent yet", vim.log.levels.INFO)
   end
 end
 

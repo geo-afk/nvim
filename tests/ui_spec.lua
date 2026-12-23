@@ -100,6 +100,25 @@ local record = "function(v, i) table.insert(_G.answers, { v == nil and 'nil' or 
 lua([[require("ui").setup()
 vim.o.columns, vim.o.lines = 120, 40]])
 
+-- The keys after a panel closes are ordinary keys: nothing may take them. First,
+-- while no other panel has been open: that is when the watcher goes away.
+do
+  lua([[
+    _G.pressed = 0
+    vim.keymap.set("n", "Z", function() _G.pressed = _G.pressed + 1 end, { nowait = true })
+    vim.ui.select({ "a", "b" }, { prompt = "Pick" }, function() end)
+  ]])
+  vim.wait(50)
+  type_keys("q")
+  vim.wait(100)
+  for press = 1, 3 do
+    type_keys("Z")
+    vim.wait(100)
+    eq(vim.rpcrequest(child, "nvim_get_mode").blocking, false, "Neovim is not left waiting for a key")
+    eq(lua("return _G.pressed"), press, "key " .. press .. " after a panel arrives")
+  end
+end
+
 ask("vim.ui.input({ prompt = 'Name: ', default = 'ab' }, " .. record .. ")")
 type_keys("cé<BS>d<CR>")
 eq(answers(1), { { "abcd" } }, "typing, rubbing out a two-byte character, accepting")

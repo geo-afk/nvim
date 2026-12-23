@@ -700,12 +700,15 @@ function M.open(items, source_win, source_buf, source_cursor, opts)
     if filter_query == "" then
       rows, row_item_pos, filtered_count = all_rows, all_row_item_pos, all_item_count
     else
-      local q = filter_query:lower()
+      local fuzzy = require("ui.fuzzy")
       local filtered = vim.tbl_filter(function(it)
-        local title = clean_title(it.action):lower()
-        local kind = (it.action.kind or ""):lower()
-        local source = (it.client and it.client.name or ""):lower()
-        return title:find(q, 1, true) ~= nil or kind:find(q, 1, true) ~= nil or source:find(q, 1, true) ~= nil
+        local source = it.client and it.client.name or ""
+        for _, text in ipairs({ clean_title(it.action), it.action.kind or "", source }) do
+          if fuzzy.matches(text, filter_query) then
+            return true
+          end
+        end
+        return false
       end, all_items)
       rows, row_item_pos, filtered_count = build_rows(filtered)
     end

@@ -68,14 +68,15 @@ function M.open()
   end
 
   -- The picker closes before an action runs; reopen it on what is left.
+  local function reopen()
+    if #state.list() > 0 then
+      M.open()
+    end
+  end
   local function then_reopen(fn)
     return function(row)
       fn(row)
-      vim.schedule(function()
-        if #state.list() > 0 then
-          M.open()
-        end
-      end)
+      vim.schedule(reopen)
     end
   end
 
@@ -90,9 +91,14 @@ function M.open()
       d = { then_reopen(function(row)
         actions.remove(row.id)
       end), "forget" },
-      x = { then_reopen(function(row)
-        actions.terminate(row.id)
-      end), "terminate" },
+      x = {
+        function(row)
+          actions.confirm_terminate(row.id, function()
+            vim.schedule(reopen)
+          end)
+        end,
+        "terminate",
+      },
       r = {
         function(row)
           vim.ui.input({ prompt = 'Rename "' .. row.label .. '" to: ', default = row.label }, function(name)

@@ -141,6 +141,33 @@ function M.open(opts)
   end, { ignore_clients = M.config.ignore_clients })
 end
 
+---Apply the obvious fix for the problem under the cursor, without the menu
+---(VS Code's "Auto Fix"): the quick fix its server prefers, or the only one.
+---With several and no preference, the menu asks.
+function M.fix()
+  local win = vim.api.nvim_get_current_win()
+  local buf = vim.api.nvim_get_current_buf()
+  local cursor = vim.api.nvim_win_get_cursor(win)
+  local lsp_mod = require("custom.code_action.lsp")
+  lsp_mod.request(buf, win, nil, nil, M.config.timeout_ms, function(items)
+    items = vim.tbl_filter(function(item)
+      return not item.action.disabled
+    end, items)
+    local preferred = vim.tbl_filter(function(item)
+      return item.action.isPreferred == true
+    end, items)
+    local choice = #preferred == 1 and preferred[1] or #items == 1 and items[1] or nil
+    if choice then
+      lsp_mod.apply(choice)
+      vim.notify("Fixed: " .. choice.action.title:gsub("%s+", " "), vim.log.levels.INFO, { title = "Code Actions" })
+    elseif #items == 0 then
+      vim.notify("No quick fix here", vim.log.levels.INFO, { title = "Code Actions" })
+    else
+      require("custom.code_action.window").open(items, win, buf, cursor, { config = M.config })
+    end
+  end, { only = { "quickfix" }, ignore_clients = M.config.ignore_clients })
+end
+
 ---Close the open menu, if any (state is tied to its window, so it cannot
 ---get stuck; kept for callers of the old API).
 function M.reset()
@@ -164,6 +191,7 @@ function M.setup(user_opts)
   local map = vim.keymap.set
   map("n", "<leader>ca", M.open, { desc = "LSP: Code Action" })
   map("x", "<leader>ca", M.open, { desc = "LSP: Code Action" })
+  map("n", "<leader>c.", M.fix, { desc = "LSP: Fix this" })
   map("n", "<leader>cA", function()
     M.open({ open_preview = true })
   end, { desc = "LSP: Code Action (preview)" })
