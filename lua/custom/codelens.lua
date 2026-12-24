@@ -291,6 +291,12 @@ local function execute_lens(bufnr, item)
       vim.notify("CodeLens is not executable yet", vim.log.levels.INFO, { title = "CodeLens" })
       return
     end
+    if (lens.command.command or "") == "" then
+      -- A lens that only tells something, as Spring's do with a query's SQL.
+      vim.fn.setreg("+", lens.command.title)
+      vim.notify("Copied: " .. lens.command.title, vim.log.levels.INFO, { title = "CodeLens" })
+      return
+    end
     client:exec_cmd(lens.command, { bufnr = bufnr })
     vim.defer_fn(function()
       if is_buf_valid(bufnr) and buf_enabled(bufnr) then

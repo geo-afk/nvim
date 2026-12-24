@@ -483,7 +483,7 @@ function M.format_enriched_hover(parsed, summary)
   end
 
   add_blank()
-  out[#out + 1] = "_`gd` definition  ·  `gi` implementations  ·  `<C-k>` focus/scroll  ·  `q` close_"
+  out[#out + 1] = "_`gd` definition  ·  `gi` implementations  ·  `K` focus/scroll  ·  `q` close_"
 
   return out
 end

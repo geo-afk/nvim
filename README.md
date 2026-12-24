@@ -352,6 +352,14 @@ those with one, and the Changes tab lists what each brings, breaking changes fir
 - Floating terminal integration for Go commands.
 - **DAP Configurations:** 9 built-in configs including package debug, test debug, and remote attach.
 
+### Java & Spring Boot
+- `K` shows the documentation of libraries too: their sources are downloaded in the
+  background when a Maven project is opened (into `~/.m2`), and `gd` goes into them.
+  Settings in `application.yaml` have theirs once a Java file of the project is open.
+- The Spring CodeLens "Show AOT-generated Implementation, Query, etc..." runs the build,
+  then shows each query's SQL and leads to the generated code. `:SpringBuildLog` has the
+  build's output.
+
 ### Angular
 - **DAP Configurations:** Chrome/Edge launch/attach, Karma test attach.
 - Dev server preset using `ng serve`.
@@ -375,6 +383,10 @@ those with one, and the Changes tab lists what each brings, breaking changes fir
 - `<leader>zt` toggle managed terminal panel
 - `<leader>gg` open LazyGit
 - `<leader>ip` Markdown preview (Glow)
+
+### Quickfix
+- Moving through a quickfix or location list shows each entry in the editor; `<CR>` goes
+  there. `:QuickfixFollow` turns this off and on.
 
 ### LSP & Diagnostics
 - `gd` / `gD` definition / declaration

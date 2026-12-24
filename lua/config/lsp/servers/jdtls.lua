@@ -322,10 +322,11 @@ function M.build_config(opts)
   local init_options = {
     bundles = bundles,
     extendedClientCapabilities = extended,
+    -- jdtls imports the project with what it is told here.  The same settings
+    -- sent once it runs come too late for the import: libraries were taken in
+    -- without their sources, and so without documentation.
+    settings = settings,
   }
-  if gradle_settings then
-    init_options.settings = gradle_settings
-  end
 
   local config = {
     cmd = cmd,

@@ -301,6 +301,8 @@ function M.attach(buffer)
       return launch.language_id(filetype, vim.api.nvim_buf_get_name(bufnr))
     end,
     handlers = handlers(),
+    -- What its CodeLenses ask the editor itself to do.
+    commands = require("ported.spring_tools.build").commands(),
     on_init = function(client) enable_classpath(client) end,
     on_exit = function(_, _, client_id)
       enabled[client_id] = nil
@@ -461,6 +463,11 @@ function M.setup()
       name = "SpringStructure",
       callback = function() M.structure() end,
       opts = { nargs = 0, desc = "The project's Spring structure: routes, configuration, components" },
+    },
+    {
+      name = "SpringBuildLog",
+      callback = function() require("ported.spring_tools.build").log() end,
+      opts = { nargs = 0, desc = "Output of the build a Spring CodeLens ran last" },
     },
     {
       name = "SpringSymbols",
