@@ -38,7 +38,7 @@
       "src": "https://github.com/lewis6991/gitsigns.nvim"
     },
     "gotools": {
-      "rev": "ffaadf0b33ad0e27a7d431ed8ea43e4fb0338005",
+      "rev": "7773a2b05a33b58a132cd624c7c730c515dd8b29",
       "src": "https://github.com/geo-afk/gotools"
     },
     "lazydev.nvim": {
@@ -131,7 +131,7 @@
       "version": "'main'"
     },
     "nvim-ts-autotag": {
-      "rev": "dbecc3dacf47cfb6a68c444fc2243034986a61ee",
+      "rev": "6a80e5ad6976521105ef936690d9a2b97918e332",
       "src": "https://github.com/windwp/nvim-ts-autotag"
     },
     "overseer.nvim": {
