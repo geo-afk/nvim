@@ -174,6 +174,11 @@ local function run()
   assert_eq(prompt_config.width + 2, sidebar_w, "prompt plus its frame should span the sidebar")
   assert_eq(prompt_config.row, 0, "prompt should start at the sidebar's top")
   assert_eq(prompt_config.col, 0, "and at its left edge")
+  local function background(group)
+    return vim.api.nvim_get_hl(0, { name = group, link = false }).bg
+  end
+  assert_eq(background("ExplorerSearchBgActive"), background("ExplorerNormal"), "only the frame sets the box apart")
+  assert_eq(background("ExplorerSearchIconActive"), nil, "and the icon adds no background")
   local footprint = explorer_layout.footprint()
   assert_ok(footprint >= prompt_config.height, "footprint should count the frame rows")
   assert_ok(footprint <= sidebar_h, "the prompt frame must fit inside the sidebar")
