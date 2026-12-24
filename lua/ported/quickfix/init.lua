@@ -100,6 +100,7 @@ function M.setup()
       end,
     } },
   })
+  require("ported.quickfix.follow").setup()
 end
 
 return M
