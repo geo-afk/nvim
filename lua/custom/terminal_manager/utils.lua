@@ -108,7 +108,8 @@ function M.running(buf)
     local got, children = pcall(vim.api.nvim_get_proc_children, parent)
     for _, child in ipairs(got and children or {}) do
       local info = vim.api.nvim_get_proc(child)
-      local name = info and info.name or "a process"
+      -- Nothing is known of one that has just ended.
+      local name = info and info.name or "conhost.exe"
       if deeper and name:lower() == shell then
         -- Git's bash.exe only starts the real one.
         local inner = busy(child, false)

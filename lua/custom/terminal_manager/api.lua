@@ -368,7 +368,8 @@ function M.clear()
     vim.notify("TermManager: no running terminal", vim.log.levels.INFO)
     return
   end
-  if commands.running(t) or utils.running(t.buf) then
+  -- Where the shell does not say, whether it has started anything.
+  if not commands.at_prompt(t) and (commands.running(t) or utils.running(t.buf)) then
     vim.notify("TermManager: a command is still running", vim.log.levels.INFO)
     return
   end

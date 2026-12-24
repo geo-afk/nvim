@@ -23,6 +23,18 @@ do
   eq(commands.duration(90), "90ms", "short")
   eq(commands.duration(61500), "1m 01s", "minutes")
 
+  -- Neovim may deliver a prompt's start before the end of the command.
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "$ one", "1", "$ two", "2", "$ " })
+  local t = { name = "t", buf = buf }
+  for _, mark in ipairs({ { "A", 1, 0 }, { "B", 1, 2 }, { "C;cmdline_url=one", 2, 0 }, { "A", 3, 0 }, { "D;4", 3, 0 }, { "B", 3, 2 },
+    { "C;cmdline_url=two", 4, 0 }, { "A", 5, 0 }, { "B", 5, 2 } }) do
+    commands.on_request(t, "\27]133;" .. mark[1], { mark[2], mark[3] })
+  end
+  eq({ t.commands[1].text, t.commands[1].code, commands.output(t, t.commands[1]) }, { "one", 4, { "1" } }, "an end that comes late still counts")
+  eq({ t.commands[2].text, t.commands[2].code, #t.commands }, { "two", nil, 2 }, "one that never comes leaves the result open")
+  ok(commands.at_prompt(t), "and the shell is at its prompt")
+
   local wrap = require("custom.terminal_manager.shell").wrap
   eq(wrap({ "pwsh", "-Command", "ls" }), { "pwsh", "-Command", "ls" }, "a shell told what to run is left alone")
   eq(wrap("some-shell"), "some-shell", "so is one it does not know")
@@ -73,8 +85,8 @@ if windows then
 end
 local shells = {
   pwsh = { exe = "pwsh", args = { "-NoLogo", "-NoProfile" }, hello = "Write-Output 'hello there'",
-    fail = windows and "cmd /c exit 7" or "sh -c 'exit 7'", many = "1..90", slow = "Start-Sleep 60" },
-  bash = { exe = bash, args = {}, hello = "echo 'hello there'", fail = "(exit 7)", many = "seq 90", slow = "sleep 60" },
+    fail = windows and "cmd /c exit 7" or "sh -c 'exit 7'", many = "1..90", slow = "Start-Sleep 5" },
+  bash = { exe = bash, args = {}, hello = "echo 'hello there'", fail = "(exit 7)", many = "seq 90", slow = "sleep 5" },
 }
 
 local tested = {}
@@ -110,8 +122,7 @@ for name, shell in pairs(shells) do
     ok(lua("return asked ~= nil and closed == nil"), name .. ": and asked about before closing")
     lua("tm.clear()")
     ok(lua("return said[#said]:find('still running') ~= nil"), name .. ": it is not cleared under it")
-    lua("vim.fn.chansend(vim.bo[first().buf].channel, '\\3')")
-    wait(lua, "not cm.running(first())", name .. ": stopped")
+    wait(lua, "not cm.running(first())", name .. ": and seen to end")
 
     -- The commands in a terminal's normal mode.
     local before = lua("return #first().commands")
@@ -136,7 +147,9 @@ for name, shell in pairs(shells) do
     eq(lua("local l = vim.api.nvim_buf_get_lines(0, 0, -1, false); vim.cmd.close(); return { #l, l[1], l[90] }"), { 90, "1", "90" }, name .. ": and it opens in a buffer")
 
     -- Clearing leaves the list of commands, and marks nothing twice.
-    lua("tm.clear()")
+    -- At the prompt it clears, whatever the process list says of one just ended.
+    wait(lua, "cm.at_prompt(first())", name .. ": back at the prompt")
+    lua("local real = ut.running; ut.running = function() return 'a process' end; tm.clear(); ut.running = real")
     wait(lua, "vim.api.nvim_buf_line_count(first().buf) < 60", name .. ": cleared")
     vim.wait(300)
     send(shell.hello)

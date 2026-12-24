@@ -233,8 +233,22 @@ function M.on_request(t, sequence, cursor)
   t.commands = t.commands or {}
   local now = t.pending
 
+  -- Neovim now and then hands over the next prompt's A before the D that came
+  -- first. The command then waits for its D here, until B at the latest.
+  local late = t.late
+  if late and (kind == "D" or kind == "B") then
+    t.late = nil
+    finish(t, late.rec, kind == "D" and tonumber(rest:match("^;(%-?%d+)")) or nil, late.row)
+    vim.schedule(refresh)
+    if kind == "D" then
+      return
+    end
+  end
+
   if kind == "A" then
-    if now then
+    if now and now.started then
+      t.late = { rec = now, row = row }
+    elseif now then
       forget_marks(buf, now)
     end
     -- A screen that was cleared starts over from here: what is written on
@@ -305,7 +319,7 @@ end
 function M.attach(t)
   local buf = t.buf
   t.commands = t.commands or {}
-  t.pending = nil
+  t.pending, t.late = nil, nil
   api.nvim_buf_clear_namespace(buf, ns, 0, -1)
   local group = api.nvim_create_augroup("TermManagerCommands_" .. buf, { clear = true })
   api.nvim_create_autocmd("TermRequest", {
@@ -340,6 +354,14 @@ end
 function M.running(t)
   local now = t and t.pending
   return now and now.started and now or nil
+end
+
+--- Whether the shell says it is waiting at its prompt.
+---@param t table|nil
+---@return boolean
+function M.at_prompt(t)
+  local now = t and t.pending
+  return now ~= nil and now.line ~= nil and not now.started
 end
 
 ---@param t table|nil
