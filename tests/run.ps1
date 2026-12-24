@@ -19,6 +19,7 @@ $suites = @(
   "tests/loader_spec.lua"
   "tests/cmdline_spec.lua"
   "tests/line_spec.lua"
+  "tests/responsiveness_spec.lua"
   "tests/ui_spec.lua"
   "tests/tv_spec.lua"
   "tests/custom_tools_spec.lua"

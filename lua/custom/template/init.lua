@@ -33,6 +33,7 @@ local M = {}
 ---@field client_id  integer|nil      html LSP client id
 ---@field last_tmpl  { start_row: integer, end_row: integer, text: string } | nil
 ---@field diag_ns    integer          Namespace for forwarded diagnostics
+---@field inside     boolean          The cursor is in the template now
 
 local _state = {} ---@type table<integer, TemplateState>  keyed by src_buf
 
@@ -278,15 +279,20 @@ function M.sync_now(src_buf, row, col)
   if not parser_ok or not parser then
     return
   end
-  parser:parse(true)
+  -- The file's own tree is all this needs. `parse(true)` also looked for every
+  -- embedded language in the whole file, on each cursor move: 50 ms and more.
+  parser:parse()
 
   local tmpl_node = find_template_string(src_buf, row, col)
   if not tmpl_node then
     -- Cursor not inside a template string. Clear any forwarded diagnostics and
     -- don't tear down the virtual buffer (it may be needed when moving back in).
     local st = _state[src_buf]
-    if st and st.diag_ns then
+    if st and st.diag_ns and st.inside then
       vim.diagnostic.reset(st.diag_ns, src_buf)
+    end
+    if st then
+      st.inside = false
     end
     return
   end
@@ -298,6 +304,7 @@ function M.sync_now(src_buf, row, col)
 
   local html_buf = get_or_create_html_buf(src_buf)
   local st = _state[src_buf]
+  st.inside = true
   st.last_tmpl = { start_row = start_row, end_row = _end_row, text = html_text }
 
   -- Only update the virtual buffer if the content changed.
@@ -380,10 +387,18 @@ function M.setup()
     M.sync_now(bufnr, pos[1] - 1, pos[2])
   end
 
+  -- When the cursor rests: nothing here is needed while it is on its way.
+  local moved = require("ui.debounce")(80, function(bufnr)
+    if vim.api.nvim_buf_is_valid(bufnr) and vim.api.nvim_get_current_buf() == bufnr then
+      on_cursor_moved(bufnr)
+    end
+  end)
   vim.api.nvim_create_autocmd({ "CursorMoved", "CursorMovedI" }, {
     group = group,
     callback = function(ev)
-      on_cursor_moved(ev.buf)
+      if SUPPORTED_FT[vim.bo[ev.buf].filetype] then
+        moved(ev.buf)
+      end
     end,
     desc = "template: sync HTML virtual buffer on cursor move",
   })
@@ -398,7 +413,7 @@ function M.setup()
       end
       local st = _state[bufnr]
       -- Only re-sync if we already have a virtual buffer open.
-      if not st or not vim.api.nvim_buf_is_valid(st.html_buf or 0) then
+      if not st or not st.inside or not vim.api.nvim_buf_is_valid(st.html_buf or 0) then
         return
       end
       local pos = vim.api.nvim_win_get_cursor(0)

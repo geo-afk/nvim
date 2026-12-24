@@ -271,3 +271,26 @@ autocmd("QuickFixCmdPost", {
   pattern = "[^l]*",
   command = "cwindow",
 })
+
+-- ── Matching brackets, when the cursor rests ────────────────────────────────
+-- Neovim looks for the other bracket on every cursor move and scroll, asking
+-- Treesitter about each bracket on the way: 10-30 ms a step in TypeScript.
+-- Passing over a line needs no match, so the last one is taken away at once
+-- and the next is looked for after a short pause.  (0.12 has no such module.)
+vim.schedule(function()
+  local ok, matchparen = pcall(require, "nvim.matchparen")
+  if not (ok and matchparen.highlight_matching_pair and matchparen.remove_matches) then
+    return
+  end
+  local find = matchparen.highlight_matching_pair
+  local when_still = require("ui.debounce")(60, function(win)
+    if vim.api.nvim_win_is_valid(win) and vim.api.nvim_get_current_win() == win then
+      find(win)
+    end
+  end)
+  matchparen.highlight_matching_pair = function(win)
+    win = win or vim.api.nvim_get_current_win()
+    matchparen.remove_matches(win)
+    when_still(win)
+  end
+end)

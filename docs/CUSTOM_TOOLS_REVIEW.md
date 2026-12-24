@@ -44,3 +44,20 @@ only skimmed, not read line by line; nothing below is a verdict on them.
   error there. Covered in `ui_spec`.
 - **`q` did not record macros in Git projects**: gitsigns' `on_attach` mapped `q` and
   `<Esc>` to `:pclose` in every tracked file. Removed.
+
+## Scrolling and typing speed
+
+Measured in the full config, per key, screen redrawn each time (`<C-e>` / `<C-d>` /
+one character in Insert mode), on generated 1,000-line files:
+
+| File | Before | After |
+|---|---|---|
+| TypeScript | 95 / 78 / 102 ms | 12 / 34 / 42 ms |
+| Java | 22 / 37 / 23 ms | 12 / 23 / 19 ms |
+
+What ran for every line or key, and now waits for a pause: the colour
+highlighter (which also piled up duplicate marks), inline diagnostics, the
+HTML-in-template helper (it parsed the whole file with every embedded language),
+bracket matching, and the cursor trail while text scrolls. Neovim's own
+diagnostics item, unused here, redrew the window for every server report.
+`responsiveness_spec` counts the calls.

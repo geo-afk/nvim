@@ -42,6 +42,9 @@ tiny.setup({
   },
 
   options = {
+    -- Moving line by line redraws every diagnostic on screen: do it when the
+    -- cursor rests, not for each line passed (the default is 20 ms).
+    throttle = 100,
     show_source = {
       enabled = true,
     },

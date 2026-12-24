@@ -222,6 +222,10 @@ local function run()
   local app = path("app/src/main/java/App.java")
   vim.cmd("wincmd p")
   vim.cmd("edit " .. vim.fn.fnameescape(app))
+  -- The explorer follows the file just opened after a short pause; let it.
+  wait_for("the explorer follows the open file", function()
+    return S.active_buf_path == app and actions.current_item() ~= nil and actions.current_item().path == app
+  end)
   vim.api.nvim_set_current_win(S.win)
   local far = vim.fs.dirname(root)
   press("-")

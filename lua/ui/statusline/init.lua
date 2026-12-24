@@ -276,6 +276,10 @@ local function setup_autocmds()
   })
 
   -- ── Diagnostics ───────────────────────────────────────────────────────────
+  -- Neovim's own diagnostics item redraws the whole window, at once, whenever a
+  -- server reports: for each server, after each key. This statusline draws its
+  -- own, so that one goes.
+  pcall(vim.api.nvim_del_augroup_by_name, "nvim.diagnostic.status")
   vim.api.nvim_create_autocmd("DiagnosticChanged", {
     group = group,
     callback = function(args)
