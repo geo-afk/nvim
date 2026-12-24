@@ -107,22 +107,22 @@ end
 local function level_hl(kind, n)
   return "Explorer" .. kind .. ((n - 1) % 3 + 1)
 end
+M.level_hl = level_hl
 
 local guide_cache = {} ---@type table<string, table[]>
 
 ---Segments of a row's guides, each line in the colour of the folder it hangs
 ---from.  Few prefixes exist, so each is worked out once.
 ---@return table[] { start, end, group } byte offsets into the prefix
-local function guide_segments(prefix, item, tc)
+local function guide_segments(prefix, tc)
   if prefix == "" then
     return {}
   end
   -- With connectors, a row's own comes in the last column; with plain guides
-  -- there is none, and column n belongs to the folder on level n.
+  -- there is none, and column n belongs to the folder on level n, or to the
+  -- file there that others are folded under.
   local own = tc.branch ~= "" and 1 or 0
-  -- A file folded under another hangs from a file.
-  local plain = item._nest_parent and own == 0 and item.depth or 0
-  local key = own .. "|" .. plain .. "|" .. prefix
+  local key = own .. "|" .. prefix
   local segs = guide_cache[key]
   if not segs then
     segs = {}
@@ -132,7 +132,7 @@ local function guide_segments(prefix, item, tc)
       if char ~= " " then
         local column = math.floor(cell / width) + 1
         local level = column - own
-        local group = (level < 1 or column == plain) and "ExplorerConnector" or level_hl("Guide", level)
+        local group = level < 1 and "ExplorerConnector" or level_hl("Guide", level)
         segs[#segs + 1] = { byte, byte + #char, group }
       end
       cell, byte = cell + api.nvim_strwidth(char), byte + #char
@@ -202,7 +202,7 @@ local function build_item_lines()
       item._hl[4] = { c_name, c_name + item._stem, "ExplorerNestStem" }
     end
     if c.level_colors then
-      for _, seg in ipairs(guide_segments(prefix, item, c.tree)) do
+      for _, seg in ipairs(guide_segments(prefix, c.tree)) do
         item._hl[#item._hl + 1] = { c_prefix + seg[1], c_prefix + seg[2], seg[3] }
       end
     end

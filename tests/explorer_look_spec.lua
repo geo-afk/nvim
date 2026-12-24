@@ -24,6 +24,9 @@ for i = 1, 60 do
   write(("web/app/deep/f%02d.txt"):format(i))
 end
 write("web/last.txt")
+write("web/list.component.ts")
+write("web/list.component.html")
+write("web/list.component.css")
 vim.system({ "git", "init", "-q", root }):wait()
 root = vim.uv.fs_realpath(root):gsub("\\", "/")
 vim.cmd("cd " .. vim.fn.fnameescape(root))
@@ -77,6 +80,27 @@ local ok, err = xpcall(function()
   eq({ group_at(file, 1), group_at(file, 1 + bar), group_at(file, 1 + 2 * bar) },
     { "ExplorerGuide1", "ExplorerGuide2", "ExplorerGuide3" }, "each line has the colour of the folder it hangs from")
   eq(group_at(file, file._col_name), "ExplorerFile", "a file keeps its own")
+
+  -- A file's companions hang from it the way a folder's files do.
+  local parent, row = find("list.component.ts")
+  local function arrow()
+    require("custom.explorer.gutter").paint()
+    for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(S.buf, require("custom.explorer.gutter").NS, { row - 1, 0 }, { row - 1, -1 }, { details = true })) do
+      if mark[4].virt_text_pos == "eol" then
+        return mark[4].virt_text[1]
+      end
+    end
+  end
+  eq(arrow(), { "▸", "ExplorerGuide2" }, "the arrow has the colour of the next level")
+  S.open_nests[parent.path] = true
+  require("custom.explorer.render").render()
+  wait_for("the companions are listed", function() return find("list.component.html") end)
+  parent, row = find("list.component.ts")
+  for _, name in ipairs({ "list.component.html", "list.component.css" }) do
+    local item = find(name)
+    eq({ group_at(item, 1), group_at(item, 1 + bar) }, { "ExplorerGuide1", "ExplorerGuide2" }, name .. ": and so does the line")
+  end
+  eq(arrow(), { "▾", "ExplorerGuide2" }, "unfolded as well")
 
   -- ── What Git ignores ─────────────────────────────────────────────────────
   wait_for("git answers", function() return next(S.ignored) ~= nil end)

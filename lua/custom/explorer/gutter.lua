@@ -71,8 +71,12 @@ end
 ---@return table[] chunks
 ---@return boolean hides_unsaved one left out has unsaved changes
 local function companions(item, room, unsaved, git_files, git)
+  -- The arrow has the colour of the line the companions hang from.
+  local arrow_hl = require("custom.explorer.config").get().level_colors
+      and require("custom.explorer.render").level_hl("Guide", item.depth + 1)
+    or "ExplorerNest"
   if item._nest_open then
-    return { { "▾", "ExplorerNest" } }, false
+    return { { "▾", arrow_hl } }, false
   end
   -- The ones with something to say first, so they are not what is cut.
   local list = {}
@@ -89,7 +93,7 @@ local function companions(item, room, unsaved, git_files, git)
     return a.index < b.index
   end)
 
-  local chunks = { { "▸", "ExplorerNest" } }
+  local chunks = { { "▸", arrow_hl } }
   for i, c in ipairs(list) do
     local text = " " .. (c.unsaved and unsaved_icon() .. " " or "") .. c.label .. (c.git and git.glyph(c.git) or "")
     -- Room for this one and, unless it is the last, for " +3".
