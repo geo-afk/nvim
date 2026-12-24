@@ -242,7 +242,8 @@ A custom file explorer with Git status, project pinning, and filesystem watching
   | `+` / `-` | Make this folder the root / go up one level |
   | `=` | Reset: back to the project, cursor on the open file (the bar shows it when you are away) |
   | `o` | Go to the file being edited |
-  | `<Tab>` | Show or hide the files folded under this one |
+  | `<Tab>` | Unfold or fold the files under this one (`▸`), or a folder |
+  | `gu` | Unsaved changes: each file with its diff; `<CR>` open, `<C-s>` save, `<C-x>` discard, `<C-v>` side by side |
   | `gd` | Compare two files: mark both, or press it on one and then the other |
   | `gh` | Older versions of this file, kept without Git |
   | `F` | Search text in this folder |
@@ -253,10 +254,13 @@ A custom file explorer with Git status, project pinning, and filesystem watching
 
 - Folders that hold only one folder share a row (`src/main/java`). Turn this off
   with `compact_folders = false`.
-- Files that come with another are folded under it, with a count: lock files under
-  `package.json`, a component's template and styles under its `.ts`. Change the
+- Files that come with another are folded under it and named beside it
+  (`list.component.ts ▸ html spec`), or counted when the row is short of room:
+  lock files under `package.json`, a component's template and styles under its `.ts`.
+  One with unsaved or Git changes is marked there. Change the
   patterns in `file_nesting`, or set `file_nesting = { enabled = false }`.
-- `[+]` marks files with unsaved changes.
+- `●` in the last column marks unsaved changes, on a closed folder too; the bar at the
+  top counts them. `:ExplorerUnsaved` shows them from any window. Marked files have `✓`.
 - The search prompt is a fixed, borderless header region managed by the explorer
   layout. It shares the sidebar background and width, uses a quiet spacing row,
   and never moves when tree or filtered-result rows scroll. The compact

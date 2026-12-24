@@ -298,12 +298,90 @@ local function run()
   local buf = vim.fn.bufnr(app)
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "changed" })
   wait_for("a file with unsaved changes says so", function()
-    return gutter():find("[+]", 1, true) ~= nil
+    return gutter():find("●", 1, true) ~= nil
   end)
   vim.bo[buf].modified = false
   wait_for("until it is saved", function()
-    return gutter():find("[+]", 1, true) == nil
+    return gutter():find("●", 1, true) == nil
   end)
+
+  -- Files folded under another are named after it, and speak up from there.
+  local nesting = require("custom.explorer.nesting")
+  for _, case in ipairs({
+    { "package.json", "package-lock.json", "lock" },
+    { "list.component.ts", "list.component.spec.ts", "spec" },
+    { "list.component.ts", "list.component.html", "html" },
+    { "main.go", "main_test.go", "test" },
+    { "go.mod", "go.sum", "sum" },
+    { "a.ts", "a.d.ts", "d.ts" },
+    { "pom.xml", "mvnw.cmd", "mvnw.cmd" },
+    { ".env", ".env.local", "local" },
+  }) do
+    assert_eq(nesting.label(case[1], case[2]), case[3], case[2] .. " under " .. case[1])
+  end
+  local function row_text(name)
+    for i, item in ipairs(S.items) do
+      if item.name == name then
+        local text = {}
+        for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(S.buf, require("custom.explorer.gutter").NS, { i - 1, 0 }, { i - 1, -1 }, { details = true })) do
+          for _, chunk in ipairs(mark[4].virt_text or {}) do
+            text[#text + 1] = chunk[1]
+          end
+        end
+        return table.concat(text)
+      end
+    end
+    return ""
+  end
+  S.open_nests = {}
+  actions.refresh()
+  wait_for("a folded file is named beside its parent", function()
+    return row_text("package.json"):find("▸ lock", 1, true) ~= nil
+  end)
+  write_file("web/list.component.spec.ts", "one\ntwo\nthree\n")
+  local spec_buf = vim.fn.bufadd(path("web/list.component.spec.ts"))
+  vim.fn.bufload(spec_buf)
+  vim.api.nvim_buf_set_lines(spec_buf, 1, 2, false, { "TWO", "more" })
+  wait_for("one with unsaved changes is marked there", function()
+    return row_text("list.component.ts"):find("●", 1, true) ~= nil
+  end)
+
+  -- Seeing, saving and discarding what is not on the disk yet.
+  local unsaved = require("custom.explorer.unsaved")
+  local change = unsaved.changes(unsaved.list()[1])
+  assert_eq(#unsaved.list(), 1, "one file is waiting")
+  assert_eq(("%d %d %d"):format(change.added, change.removed, change.first), "2 1 2", "two lines for one, from line 2")
+  assert_ok(vim.tbl_contains(change.lines, "+TWO") and vim.tbl_contains(change.lines, "-two"), "shown as a diff")
+
+  local real_open, listed = require("ui.picker").open, nil
+  require("ui.picker").open = function(items, opts)
+    listed = { items = items, opts = opts }
+  end
+  go_to("list.component.ts")
+  press("gu")
+  assert_eq(listed and #listed.items, 1, "gu lists it")
+  assert_ok(vim.tbl_contains(listed.opts.preview(listed.items[1]).lines, "+TWO"), "with its changes beside it")
+  listed.opts.actions["<C-s>"][1](listed.items[1])
+  assert_eq(read_file("web/list.component.spec.ts"):gsub("\r", ""), "one\nTWO\nmore\nthree\n", "<C-s> writes it")
+  assert_eq(#unsaved.list(), 0, "and nothing is waiting")
+
+  vim.api.nvim_buf_set_lines(spec_buf, 0, 1, false, { "oops" })
+  press("gu")
+  local explorer_ui = require("custom.explorer.ui")
+  local real_confirm = explorer_ui.confirm
+  explorer_ui.confirm = function(_, answer)
+    answer(true)
+  end
+  listed.opts.actions["<C-x>"][1](listed.items[1])
+  explorer_ui.confirm = real_confirm
+  assert_eq(vim.api.nvim_buf_get_lines(spec_buf, 0, 1, false)[1], "one", "<C-x> takes the change back")
+  assert_eq(vim.bo[spec_buf].modified, false, "leaving nothing to save")
+  vim.api.nvim_buf_call(spec_buf, function()
+    vim.cmd("silent undo")
+  end)
+  assert_eq(vim.api.nvim_buf_get_lines(spec_buf, 0, 1, false)[1], "oops", "and undo brings it back")
+  vim.api.nvim_buf_delete(spec_buf, { force = true })
+  require("ui.picker").open = real_open
 
   go_to("docs")
   press("<CR>")

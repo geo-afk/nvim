@@ -715,6 +715,16 @@ function A.compare()
   vim.cmd("rightbelow vertical diffsplit " .. fn.fnameescape(right))
 end
 
+---What is not written yet, the file under the cursor first.
+function A.unsaved()
+  local item = A.current_item()
+  local at = { item and item.path }
+  for _, companion in ipairs(item and item._companions or {}) do
+    at[#at + 1] = companion.path
+  end
+  require("custom.explorer.unsaved").open(at)
+end
+
 ---Versions of the file kept by the editor itself, with or without Git.
 function A.local_history()
   local item = A.current_item()

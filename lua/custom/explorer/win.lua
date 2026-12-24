@@ -129,6 +129,16 @@ function M.render_winbar()
   if S.view == "changes" then
     bar[#bar + 1] = "%#ExplorerGitModified# changes "
   end
+  local waiting = #require("custom.explorer.unsaved").list()
+  if waiting > 0 and not S.edit_mode then
+    local key = M.keys_for("unsaved")[1]
+    -- In words while there is room for them.
+    local alone = #bar == 3 and tree_mod.sort_mode() == "name" and not (S.filter and S.filter ~= "")
+    bar[#bar + 1] = "%#ExplorerUnsaved# ● " .. waiting .. (alone and " unsaved" or "") .. " "
+    if alone and key then
+      bar[#bar + 1] = "%#ExplorerWinbar#" .. esc(key) .. " "
+    end
+  end
   if tree_mod.sort_mode() ~= "name" then
     bar[#bar + 1] = "%#ExplorerWinbarBranch#󰒺 " .. tree_mod.sort_mode() .. " "
   end
@@ -228,7 +238,7 @@ function M.keymap_spec()
     { section = "Navigate", key = "root_here", desc = "Make this folder the root", run = A.root_here },
     { section = "Navigate", key = "reset_view", desc = "Reset: back to the project and the open file", run = A.reset_view },
     { section = "Navigate", key = "open_file", desc = "Go to the file being edited", run = A.go_to_open_file },
-    { section = "Navigate", key = "toggle_nested", desc = "Show / hide a file's companions (or open a folder)", run = A.toggle_nested },
+    { section = "Navigate", key = "toggle_nested", desc = "Unfold / fold the files under this one (▸), or a folder", run = A.toggle_nested },
     {
       section = "Navigate",
       key = "expand_all",
@@ -331,6 +341,7 @@ function M.keymap_spec()
       end,
     },
     { section = "Info", key = "compare", desc = "Compare two files (marked, or pick one then the other)", run = A.compare },
+    { section = "Info", key = "unsaved", desc = "Unsaved changes (●): see, save or discard", run = A.unsaved },
     { section = "Info", key = "local_history", desc = "Older versions of this file", run = A.local_history },
     { section = "Info", key = "file_info", desc = "File info", run = A.file_info },
     { section = "Info", key = "help", desc = "This help", run = A.show_help },

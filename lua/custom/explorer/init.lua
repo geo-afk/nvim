@@ -747,6 +747,10 @@ function M.setup(opts)
     M.reveal(api.nvim_buf_get_name(0))
   end, { desc = "Reveal current file in explorer" })
 
+  nvim_utils.command("ExplorerUnsaved", function()
+    require("custom.explorer.unsaved").open(api.nvim_buf_get_name(0))
+  end, { desc = "See, save or discard unsaved changes" })
+
   nvim_utils.command("ExplorerFitWidth", function()
     render.fit_width(true)
   end, { desc = "Fit explorer width to currently rendered rows" })
@@ -785,6 +789,10 @@ function M.setup(opts)
     callback = function()
       if S.win and api.nvim_win_is_valid(S.win) then
         search_ui.paint()
+        -- How much of a row's companions fits depends on the width.
+        if vim.v.event.windows == nil or vim.tbl_contains(vim.v.event.windows, S.win) then
+          require("custom.explorer.gutter").paint()
+        end
       end
     end,
   })
@@ -896,7 +904,10 @@ function M.setup(opts)
       and api.nvim_buf_is_valid(ev.buf)
       and vim.bo[ev.buf].buftype == ""
     then
-      vim.schedule(require("custom.explorer.gutter").paint)
+      vim.schedule(function()
+        require("custom.explorer.gutter").paint()
+        require("custom.explorer.win").render_winbar()
+      end)
     end
   end
   if fn.exists("##BufModifiedSet") == 1 then

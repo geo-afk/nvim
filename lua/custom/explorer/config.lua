@@ -175,6 +175,7 @@ M.defaults = {
     grep_folder = "F",
     compare = "gd",
     local_history = "gh",
+    unsaved = "gu",
     terminal_here = "gt",
     mark = "M",
     undo = "u",

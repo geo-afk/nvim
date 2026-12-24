@@ -228,7 +228,7 @@ loader.register({
   },
   {
     mod = "custom.explorer",
-    cmd = { "Explorer", "ExplorerReveal", "ExplorerProjects", "ExplorerProjectPin" },
+    cmd = { "Explorer", "ExplorerReveal", "ExplorerProjects", "ExplorerProjectPin", "ExplorerUnsaved" },
     keys = { { "<leader>e", desc = "Toggle explorer" } },
     config = function(explorer)
       explorer.setup()

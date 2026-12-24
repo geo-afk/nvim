@@ -2,9 +2,9 @@
 --
 -- Buffer layout: S.items[i] is buffer line i.  Each row is
 --
---     ▍│ │  render.lua                       +40 -8  M  ●
+--     ▍│ │  render.lua ▸ spec                +40 -8  M  ●
 --     │└┬┘└┬┘└──┬───┘                       └──── gutter.lua ────┘
---     │ │  │    name
+--     │ │  │    name, then the files folded under it (gutter.lua)
 --     │ │  icon + space
 --     │ indent guides (2 columns per level, config.tree)
 --     1-column pad; the active file shows an accent bar here
@@ -129,6 +129,11 @@ local function build_item_lines()
       { c_icon, c_name, icon_hl or "ExplorerIconDefault" },
       { c_name, item._col_name_end, item.is_dir and "ExplorerDirectory" or "ExplorerFile" },
     }
+    -- Under its parent, what a companion's name adds is what matters.
+    if (item._stem or 0) > 0 then
+      item._hl[3][1] = c_name + item._stem
+      item._hl[4] = { c_name, c_name + item._stem, "ExplorerNestStem" }
+    end
   end
 
   return lines

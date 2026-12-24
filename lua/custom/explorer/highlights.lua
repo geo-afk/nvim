@@ -141,6 +141,9 @@ M.GROUPS = {
   -- git
   "ExplorerGitAdded",
   "ExplorerGitModified",
+  "ExplorerUnsaved",
+  "ExplorerNest",
+  "ExplorerNestStem",
   "ExplorerGitDeleted",
   "ExplorerGitRenamed",
   "ExplorerGitUntracked",
@@ -246,6 +249,11 @@ function M.apply()
   def("ExplorerGitIgnored", { fg = dim_fg, italic = true })
   def("ExplorerGitStatAdd", { fg = added_fg })
   def("ExplorerGitStatDel", { fg = removed_fg })
+
+  -- ── Unsaved changes, and files folded under another ─────────────────────
+  def("ExplorerUnsaved", { fg = warn_fg, bold = true })
+  def("ExplorerNest", { fg = blend(dim_fg, normal_fg, 0.7) })
+  def("ExplorerNestStem", { fg = dim_fg })
 
   -- ── Marks ──────────────────────────────────────────────────────────────
   def("ExplorerMark", { fg = fg_of("Visual", "Search") or warn_fg, bold = true })

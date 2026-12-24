@@ -77,6 +77,31 @@ function M.apply(entries, patterns)
   return out
 end
 
+---The part of a file's name its companions share: "list.component" of
+---"list.component.ts".
+---@param name string
+---@return string
+function M.stem(name)
+  return name:match("^(.+)%.[^.]+$") or name
+end
+
+---What tells a companion from its parent: "html", "spec", "lock".
+---@param parent string
+---@param child string
+---@return string
+function M.label(parent, child)
+  local stem = M.stem(parent)
+  if child:sub(1, #stem) ~= stem then
+    return child
+  end
+  local rest = child:sub(#stem + 1):gsub("^[._-]", "")
+  -- "spec.ts" beside a .ts and "test.go" beside a .go: the end says nothing.
+  local ext = parent:sub(#stem + 1)
+  local short = rest:sub(-#ext) == ext and #ext > 0 and rest:sub(1, -#ext - 1) or rest
+  short = short:gsub("^(lock)%.%w+$", "%1")
+  return #short > 1 and short or #rest > 0 and rest or child
+end
+
 ---Whether the companions of `entry` are listed: unfolded by hand, or one of
 ---them is about to be revealed.
 ---@param entry table

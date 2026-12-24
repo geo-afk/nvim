@@ -432,24 +432,33 @@ local function walk(path, depth, parents_last, tok, result, filter, tc, on_done)
               size = e.size,
               _prefix = prefix,
               _nested = e.nested and #e.nested or nil,
+              _companions = e.nested and vim.tbl_map(function(child)
+                return { path = child.path, label = nesting.label(e.name, child.name) }
+              end, e.nested) or nil,
             }
             if e.nested and nesting.is_open(e) then
               result[#result]._nest_open = true
               local snapshot = parents_last[depth + 1]
               parents_last[depth + 1] = is_last
+              local stem = nesting.stem(e.name)
               for k, child in ipairs(e.nested) do
+                local last = k == #e.nested
                 result[#result + 1] = {
                   path = child.path,
                   name = child.name,
                   depth = depth + 1,
                   is_dir = false,
                   is_open = false,
-                  is_last = k == #e.nested,
+                  is_last = last,
                   is_link = child.is_link,
                   mtime = child.mtime,
                   size = child.size,
                   _nest_parent = e.path,
-                  _prefix = build_prefix(parents_last, depth + 1, k == #e.nested, tc),
+                  _stem = vim.startswith(child.name, stem) and #stem or 0,
+                  -- Indent guides alone look like a folder's content: hang
+                  -- these from the file they belong to.
+                  _prefix = tc.branch == "" and prefix .. (last and "╰ " or "├ ")
+                    or build_prefix(parents_last, depth + 1, last, tc),
                 }
               end
               parents_last[depth + 1] = snapshot

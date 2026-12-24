@@ -11,10 +11,17 @@
 --   diff stat     +added -removed (files with changes)
 --   git           status glyph (folders show their highest child status)
 --   size / age    while sorting by size or modified
---   nested        ▸2 when files are folded under this one
---   unsaved       [+] when a buffer has changes not written yet
 --   clipboard     cut or copied, waiting to be pasted
---   mark          ● when marked
+--   mark          ✓ when marked
+--   unsaved       ● in the last column: a buffer has changes not written yet
+--                 (a closed folder: how many, "2●")
+--
+-- After the name come the files folded under it, by what tells them apart:
+--
+--     list.component.ts ▸ html spec
+--
+-- and "▾" when they are listed below.  One with changes says so there.  When
+-- the row has no room the names shrink to a count.
 --
 -- git.lua, marks.lua and diagnostics.lua only update their data in S and
 -- call paint().
@@ -48,6 +55,54 @@ local function short_age(seconds)
   end
 end
 
+local function cells(chunks)
+  local n = 0
+  for _, chunk in ipairs(chunks) do
+    n = n + api.nvim_strwidth(chunk[1])
+  end
+  return n
+end
+
+---The files folded under `item`, in at most `room` cells.
+---@return table[] chunks
+---@return boolean hides_unsaved one left out has unsaved changes
+local function companions(item, room, unsaved, git_files, git)
+  if item._nest_open then
+    return { { "▾", "ExplorerNest" } }, false
+  end
+  -- The ones with something to say first, so they are not what is cut.
+  local list = {}
+  for i, c in ipairs(item._companions) do
+    list[i] = { label = c.label, unsaved = unsaved[c.path], git = git_files[c.path], index = i }
+  end
+  local function rank(c)
+    return c.unsaved and 0 or c.git and 1 or 2
+  end
+  table.sort(list, function(a, b)
+    if rank(a) ~= rank(b) then
+      return rank(a) < rank(b)
+    end
+    return a.index < b.index
+  end)
+
+  local chunks = { { "▸", "ExplorerNest" } }
+  for i, c in ipairs(list) do
+    local text = " " .. (c.unsaved and "●" or "") .. c.label .. (c.git and git.glyph(c.git) or "")
+    -- Room for this one and, unless it is the last, for " +3".
+    if cells(chunks) + api.nvim_strwidth(text) + (i < #list and 3 or 0) > room then
+      local left, hidden = #list - i + 1, false
+      for k = i, #list do
+        hidden = hidden or list[k].unsaved == true
+      end
+      chunks[#chunks + 1] = { i == 1 and tostring(left) or " +" .. left, "ExplorerNest" }
+      return chunks, hidden
+    end
+    chunks[#chunks + 1] =
+      { text, c.unsaved and "ExplorerUnsaved" or c.git and git.SIGN_HL[c.git] or "ExplorerNest" }
+  end
+  return chunks, false
+end
+
 function M.paint()
   local buf = S.buf
   if not (buf and api.nvim_buf_is_valid(buf)) or S.edit_mode then
@@ -64,16 +119,16 @@ function M.paint()
   local diag_dir = S.diag_dir or {}
   local marks = S.marks or {}
   local set = require("ui.render").set_extmark
+  local within = require("custom.explorer.tree").within
 
   local clipboard = require("custom.explorer.clipboard")
   local sort = require("custom.explorer.tree").sort_mode()
   local now = os.time()
-  local unsaved = {}
-  for _, b in ipairs(api.nvim_list_bufs()) do
-    if api.nvim_buf_is_loaded(b) and vim.bo[b].modified and vim.bo[b].buftype == "" then
-      unsaved[require("custom.explorer.tree").norm(api.nvim_buf_get_name(b))] = true
-    end
+  local unsaved, waiting = {}, require("custom.explorer.unsaved").list()
+  for _, file in ipairs(waiting) do
+    unsaved[file.path] = true
   end
+  local width = S.win and api.nvim_win_is_valid(S.win) and api.nvim_win_get_width(S.win) or 0
 
   for i, item in ipairs(S.items) do
     local path = item.path
@@ -113,12 +168,6 @@ function M.paint()
       add(short_age(now - item.mtime), "ExplorerHiddenCount")
     end
 
-    if item._nested then
-      add((item._nest_open and "▾" or "▸") .. item._nested, "ExplorerHiddenCount")
-    end
-    if unsaved[path] then
-      add("[+]", "ExplorerGitModified")
-    end
     if S.compare_path == path then
       add("󰕛", "ExplorerMark")
     end
@@ -129,7 +178,32 @@ function M.paint()
     end
 
     if marks[path] then
-      add("●", "ExplorerMark")
+      add("✓", "ExplorerMark")
+    end
+
+    local dot
+    if item.is_dir and not item.is_open then
+      local inside = 0
+      for _, file in ipairs(waiting) do
+        inside = inside + (within(file.path, path) and 1 or 0)
+      end
+      dot = inside > 1 and inside .. "●" or inside == 1 and "●" or nil
+    elseif unsaved[path] then
+      dot = "●"
+    end
+
+    if item._companions then
+      local row = search_ui.row_for_item(i)
+      local line = api.nvim_buf_get_lines(buf, row, row + 1, false)[1] or ""
+      local room = width - api.nvim_strwidth(line) - cells(chunks) - (dot and 2 or 0) - 2
+      local text, hides_unsaved = companions(item, room, unsaved, git_files, git)
+      if hides_unsaved and not dot then
+        dot = "●"
+      end
+      pcall(set, buf, NS, row, 0, { virt_text = text, virt_text_pos = "eol", hl_mode = "combine", priority = 20 })
+    end
+    if dot then
+      add(dot, "ExplorerUnsaved")
     end
 
     if #chunks > 0 then
