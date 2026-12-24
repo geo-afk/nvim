@@ -172,7 +172,8 @@ function M.apply_window_options(win)
   wo.spell = false
   wo.list = false
   wo.cursorline = true
-  wo.scrolloff = 2
+  -- Keep the cursor below the folders pinned at the top.
+  wo.scrolloff = math.max(2, require("custom.explorer.sticky").limit(win))
   wo.fillchars = "eob: "
   pcall(function()
     wo.statuscolumn = ""

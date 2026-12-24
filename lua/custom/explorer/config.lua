@@ -69,6 +69,16 @@ M.defaults = {
   -- 'guides' | 'rounded' | 'sharp' | 'minimal' | 'dots' | nil for custom `tree`
   tree_style = "guides",
 
+  -- Give every level its own colour: a folder and the line below it share it.
+  -- The colours are the groups ExplorerLevel1..3 (folders) and
+  -- ExplorerGuide1..3 (lines); after the third they start over.
+  level_colors = true,
+  -- Keep the folders a scrolled row is in at the top: at most this many.
+  -- 0 turns it off.
+  sticky_folders = 5,
+  -- Dim what Git ignores.
+  dim_ignored = true,
+
   -- Override individual connector keys (nil = derive from tree_style)
   tree = nil,
 

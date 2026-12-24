@@ -242,6 +242,9 @@ function M.make_room(first)
     blank[i] = { { "" } }
   end
   api.nvim_buf_set_extmark(S.buf, ROOM_NS, 0, 0, { id = 1, virt_lines = blank, virt_lines_above = true })
+  -- The cursor is not what decides the view while searching. Put back with the
+  -- other window options when the search ends.
+  vim.wo[S.win].scrolloff = 0
   api.nvim_win_call(S.win, function()
     local view = vim.fn.winsaveview()
     view.topline = math.max(1, first - rows)

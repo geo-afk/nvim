@@ -36,6 +36,10 @@ local S = {
   -- Only populated for tracked files with a diff (M, R, A staged).
   git_stats = {},
 
+  -- git.lua: files and folders Git ignores; what is inside such a folder is
+  -- not listed.
+  ignored = {},
+
   filter = nil,
   marks = {},
   open_nests = {}, -- nesting.lua: files whose companions are unfolded

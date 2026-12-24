@@ -199,6 +199,7 @@ function M.fetch()
     if not toplevel then
       return
     end
+    M.fetch_ignored()
     local pending = 3 -- status + diff (unstaged) + diff --cached (staged)
     local new_git = {}
     local new_stats = {}
@@ -285,6 +286,57 @@ function M.fetch()
       end)
     )
   end, 100)
+end
+
+-- ── What Git ignores ──────────────────────────────────────────────────────
+--
+-- Asked for on its own, so the status never waits for it: it has to look
+-- through the untracked files. A folder that is ignored as a whole is one
+-- entry, whatever is in it.
+
+local SLOW = 1500 -- ms; a repository that takes longer is asked once a minute
+local ignored_job = { root = nil, running = false, again = false, took = 0, at = 0 }
+
+function M.fetch_ignored()
+  local c = cfg.get()
+  local root = S.root
+  if not (c.show_git and c.dim_ignored and root and repo_toplevel(root)) then
+    S.ignored = {}
+    return
+  end
+  local job = ignored_job
+  if job.running then
+    job.again = true
+    return
+  end
+  if job.root == root and job.took > SLOW and vim.uv.now() - job.at < 60000 then
+    return
+  end
+  if job.root ~= root then
+    S.ignored = {}
+  end
+  job.root, job.running, job.again, job.at = root, true, false, vim.uv.now()
+  vim.system(
+    { "git", "--no-optional-locks", "-C", root, "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z" },
+    { text = true },
+    vim.schedule_wrap(function(out)
+      job.running, job.took = false, vim.uv.now() - job.at
+      if S.root == root and (out.code or 1) == 0 then
+        local norm = require("custom.explorer.tree").norm
+        local found = {}
+        for _, rel in ipairs(split_nul(out.stdout)) do
+          found[norm(root .. "/" .. rel)] = true
+        end
+        if not vim.deep_equal(found, S.ignored) then
+          S.ignored = found
+          require("custom.explorer.render")._paint()
+        end
+      end
+      if job.again or S.root ~= root then
+        M.fetch_ignored()
+      end
+    end)
+  )
 end
 
 -- ── apply ─────────────────────────────────────────────────────────────────

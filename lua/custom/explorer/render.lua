@@ -55,8 +55,9 @@ local function draw_row(buf, row)
     })
   end
 
-  for _, seg in ipairs(item._hl) do
-    hl(seg[1], seg[2], seg[3])
+  -- A later segment goes over an earlier one.
+  for i, seg in ipairs(item._hl) do
+    hl(seg[1], seg[2], seg[3], math.min(9 + i, 11))
   end
 
   if item.path == S.active_buf_path then
@@ -102,16 +103,75 @@ end
 
 -- ── Row construction ──────────────────────────────────────────────────────
 
+---The colour of level `n` (1 = directly under the root).
+local function level_hl(kind, n)
+  return "Explorer" .. kind .. ((n - 1) % 3 + 1)
+end
+
+local guide_cache = {} ---@type table<string, table[]>
+
+---Segments of a row's guides, each line in the colour of the folder it hangs
+---from.  Few prefixes exist, so each is worked out once.
+---@return table[] { start, end, group } byte offsets into the prefix
+local function guide_segments(prefix, item, tc)
+  if prefix == "" then
+    return {}
+  end
+  -- With connectors, a row's own comes in the last column; with plain guides
+  -- there is none, and column n belongs to the folder on level n.
+  local own = tc.branch ~= "" and 1 or 0
+  -- A file folded under another hangs from a file.
+  local plain = item._nest_parent and own == 0 and item.depth or 0
+  local key = own .. "|" .. plain .. "|" .. prefix
+  local segs = guide_cache[key]
+  if not segs then
+    segs = {}
+    local width = math.max(1, api.nvim_strwidth(tc.vert))
+    local cell, byte = 0, 0
+    for _, char in ipairs(vim.fn.split(prefix, "\\zs")) do
+      if char ~= " " then
+        local column = math.floor(cell / width) + 1
+        local level = column - own
+        local group = (level < 1 or column == plain) and "ExplorerConnector" or level_hl("Guide", level)
+        segs[#segs + 1] = { byte, byte + #char, group }
+      end
+      cell, byte = cell + api.nvim_strwidth(char), byte + #char
+    end
+    guide_cache[key] = segs
+  end
+  return segs
+end
+
+---Whether Git ignores `path` or a folder it is in.
+local function ignored(path, seen)
+  if seen[path] == nil then
+    if S.ignored[path] then
+      seen[path] = true
+    else
+      local up = tree.parent(path)
+      seen[path] = up ~= path and #up > #(S.root or "") and ignored(up, seen) or false
+    end
+  end
+  return seen[path]
+end
+
 local function build_item_lines()
   local ifn = S.icon_fn or icons.resolve()
   local lines = {}
+  local c = cfg.get()
+  local dim = c.dim_ignored and next(S.ignored) ~= nil and {} or nil
+  local open_at = {} -- level → index of the row it hangs from (sticky.lua)
 
-  for _, item in ipairs(S.items) do
+  for index, item in ipairs(S.items) do
+    item._up = open_at[item.depth]
+    open_at[item.depth + 1] = index
     local prefix = item._prefix or ""
     local icon, icon_hl
     if item.is_dir then
       icon = item.is_open and icons.DIR_OPEN or icons.DIR_CLOSED
-      icon_hl = item.is_open and "ExplorerIconDirOpen" or "ExplorerIconDir"
+      icon_hl = c.level_colors and level_hl("Level", item.depth + 1)
+        or item.is_open and "ExplorerIconDirOpen"
+        or "ExplorerIconDir"
     else
       icon, icon_hl = ifn(item.path, false, item.is_link)
     end
@@ -127,12 +187,24 @@ local function build_item_lines()
     item._hl = {
       { c_prefix, c_icon, "ExplorerConnector" },
       { c_icon, c_name, icon_hl or "ExplorerIconDefault" },
-      { c_name, item._col_name_end, item.is_dir and "ExplorerDirectory" or "ExplorerFile" },
+      {
+        c_name,
+        item._col_name_end,
+        not item.is_dir and "ExplorerFile" or c.level_colors and icon_hl or "ExplorerDirectory",
+      },
     }
+    if dim and ignored(item.path, dim) then
+      item._hl[2][3], item._hl[3][3] = "ExplorerGitIgnored", "ExplorerGitIgnored"
+    end
     -- Under its parent, what a companion's name adds is what matters.
     if (item._stem or 0) > 0 then
       item._hl[3][1] = c_name + item._stem
       item._hl[4] = { c_name, c_name + item._stem, "ExplorerNestStem" }
+    end
+    if c.level_colors then
+      for _, seg in ipairs(guide_segments(prefix, item, c.tree)) do
+        item._hl[#item._hl + 1] = { c_prefix + seg[1], c_prefix + seg[2], seg[3] }
+      end
     end
   end
 
@@ -225,6 +297,7 @@ local function write_rows(restore_cursor)
     pcall(api.nvim_win_set_cursor, S.win, { line, 0 })
   end
   search_ui.lock_tree_view()
+  require("custom.explorer.sticky").update(true)
 end
 
 ---Full repaint after a rebuild (not while typing a search).
@@ -251,6 +324,7 @@ end
 ---The active file changed: only the provider output changes.
 function M.apply_active_indicator()
   redraw_tree()
+  require("custom.explorer.sticky").update(true)
 end
 
 function M._reveal_cursor(path)

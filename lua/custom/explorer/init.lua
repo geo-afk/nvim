@@ -613,6 +613,7 @@ function M.close(opts)
   require("custom.explorer.edit").cancel() -- discard unapplied edits
   search.close()
   require("custom.explorer.preview").close()
+  require("custom.explorer.sticky").close()
   watch_stop()
   if S.win and api.nvim_win_is_valid(S.win) then
     local w = S.win
@@ -794,6 +795,8 @@ function M.setup(opts)
         -- How much of a row's companions fits depends on the width.
         if vim.v.event.windows == nil or vim.tbl_contains(vim.v.event.windows, S.win) then
           require("custom.explorer.gutter").paint()
+          vim.wo[S.win].scrolloff = S.search_active and 0 or math.max(2, require("custom.explorer.sticky").limit(S.win))
+          require("custom.explorer.sticky").update(true)
         end
       end
     end,
@@ -809,6 +812,9 @@ function M.setup(opts)
       local changed = ev and ev[tostring(S.win)]
       if changed and (changed.width or 0) ~= 0 then
         search_ui.paint()
+      end
+      if changed then
+        require("custom.explorer.sticky").update()
       end
     end,
   })

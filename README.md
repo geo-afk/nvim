@@ -252,6 +252,11 @@ A custom file explorer with Git status, project pinning, and filesystem watching
   | `p`, `<C-f>`, `<C-b>` | Preview, and scroll it |
   | `S` | Sort by name, type, modified or size (the last two show the value) |
 
+- Each level has its own colour, shared by a folder and the line below it
+  (`level_colors`; change the groups `ExplorerLevel1`–`3` and `ExplorerGuide1`–`3`).
+- Scrolled into a long folder, the folders it is in stay pinned at the top, at most
+  `sticky_folders` of them (0: none). Click one to go to it.
+- What Git ignores is dimmed and in italics (`dim_ignored`).
 - Folders that hold only one folder share a row (`src/main/java`). Turn this off
   with `compact_folders = false`.
 - Files that come with another are folded under it and named beside it

@@ -101,6 +101,13 @@ end
 M.GROUPS = {
   -- sidebar
   "ExplorerNormal",
+  "ExplorerLevel1",
+  "ExplorerLevel2",
+  "ExplorerLevel3",
+  "ExplorerGuide1",
+  "ExplorerGuide2",
+  "ExplorerGuide3",
+  "ExplorerSticky",
   "ExplorerCursorLine",
   "ExplorerDirectory",
   "ExplorerFile",
@@ -198,6 +205,17 @@ function M.apply()
   def("ExplorerFile", { fg = blend(normal_fg, sidebar_bg, 0.75) })
   def("ExplorerFileAccent", { fg = normal_fg, bold = true })
   def("ExplorerConnector", { fg = blend(dim_fg, sidebar_bg, 0.45) })
+  -- One hue per level; none that says error, unsaved or changed elsewhere.
+  local levels = {
+    fg_of("RainbowDelimiterBlue", "Function", "Directory") or 0x89b4fa,
+    fg_of("RainbowDelimiterViolet", "Statement", "Keyword") or 0xcba6f7,
+    fg_of("RainbowDelimiterCyan", "Type", "Special") or 0x94e2d5,
+  }
+  for level, fg in ipairs(levels) do
+    def("ExplorerLevel" .. level, { fg = fg, bold = true })
+    def("ExplorerGuide" .. level, { fg = fg })
+  end
+  def("ExplorerSticky", { bg = blend(accent, sidebar_bg, 0.10), fg = normal_fg })
   def("ExplorerHiddenCount", { fg = dim_fg, italic = true })
   def("ExplorerEmpty", { fg = blend(dim_fg, sidebar_bg, 0.62), italic = true })
   def("ExplorerWinbar", { bg = sidebar_bg, fg = blend(accent, normal_fg, 0.25) })
