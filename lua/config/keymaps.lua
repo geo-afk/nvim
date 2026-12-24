@@ -57,6 +57,12 @@ map("x", "<leader>P", '"_dP', vim.tbl_extend("force", noremap_s, { desc = "Paste
 
 -- Restart Neovim (Native 0.12 command)
 map("n", "<leader>nr", function()
+  -- From 0.13 on it saves and restores the session itself; loading a second
+  -- one on top of that opens every window twice.
+  if vim.fn.has("nvim-0.13") == 1 then
+    vim.cmd("restart")
+    return
+  end
   local session = vim.fs.joinpath(vim.fn.stdpath("state"), "restart_session.vim")
   vim.cmd("mksession! " .. vim.fn.fnameescape(session))
   vim.cmd("restart source " .. vim.fn.fnameescape(session))

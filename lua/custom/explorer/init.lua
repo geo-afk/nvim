@@ -617,7 +617,9 @@ function M.close(opts)
   if S.win and api.nvim_win_is_valid(S.win) then
     local w = S.win
     S.win = nil
-    pcall(api.nvim_win_close, w, true)
+    win.keep_panels(function()
+      pcall(api.nvim_win_close, w, true)
+    end)
   else
     S.win = nil
   end

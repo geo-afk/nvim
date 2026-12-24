@@ -161,6 +161,37 @@ local function run()
     "configured and screen maximum widths should be respected"
   )
 
+  -- ── Width beside windows that keep theirs ────────────────────────────────
+  local editor
+  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    if vim.bo[vim.api.nvim_win_get_buf(win)].buftype == "" then
+      editor = win
+    end
+  end
+  local function reopened_width()
+    explorer.close()
+    vim.api.nvim_set_current_win(editor)
+    explorer.open({ root = root })
+    wait_for("the explorer is back", function()
+      return S.win and vim.api.nvim_win_is_valid(S.win) and #S.items >= 4
+    end)
+    return vim.api.nvim_win_get_width(S.win)
+  end
+  local usual = reopened_width()
+  assert_ok(usual > 20, "the explorer has its width: " .. usual)
+  vim.wo[editor].winfixwidth = true
+  assert_eq(reopened_width(), usual, "an editor window marked fixed does not squeeze the explorer")
+  vim.wo[editor].winfixwidth = false
+  explorer.close()
+  vim.api.nvim_set_current_win(editor)
+  vim.cmd("botright 5new")
+  local below = vim.api.nvim_get_current_win()
+  vim.bo.buftype = "nofile"
+  vim.wo[below].winfixwidth = true
+  assert_eq(reopened_width(), usual, "nor does a fixed panel along the bottom")
+  vim.api.nvim_win_close(below, true)
+  vim.api.nvim_set_current_win(S.win)
+
   -- ── Search box: top of the sidebar, only while searching ─────────
   search.activate()
   assert_eq(vim.api.nvim_get_current_win(), S.search_win, "search should focus the prompt")

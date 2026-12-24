@@ -17,6 +17,8 @@ local function apply_sidebar_opts(win, buf)
   utils.win_opt(win, "signcolumn", "no")
   utils.win_opt(win, "wrap", false)
   utils.win_opt(win, "cursorline", true)
+  -- The explorer opening beside it leaves it this width (explorer/win.lua).
+  utils.win_opt(win, "winfixwidth", true)
   utils.win_opt(
     win,
     "winhighlight",

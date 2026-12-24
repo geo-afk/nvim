@@ -294,3 +294,6 @@ vim.schedule(function()
     when_still(win)
   end
 end)
+
+-- ── Panels after a restart or a restored session ─────────────────────────────
+require("utils.session_panels").setup()

@@ -76,7 +76,9 @@ end
 
 function M.make_buf()
   local buf = require("ui.buffer").create_raw(false, true)
-  pcall(api.nvim_buf_set_name, buf, "explorer://")
+  -- Its own name in every Neovim: a session brings back a buffer named like the
+  -- explorer of the one that wrote it, and fails when that name is taken.
+  pcall(api.nvim_buf_set_name, buf, "explorer://" .. vim.uv.os_getpid())
   local bo = vim.bo[buf]
   bo.buftype = "nofile"
   bo.bufhidden = "hide"
@@ -188,11 +190,40 @@ function M.apply_window_options(win)
   }, ",")
 end
 
+---Run `change`, which adds or removes a full-height window, and give the
+---panels beside it (windows of a fixed width) their width back: Neovim takes
+---the room from whatever is nearest, down to a single column.  The editor's own
+---windows are where that room comes from: one can be marked fixed as well, by a
+---session or by being split off a panel, and must not take it from the explorer.
+---@param change fun()
+function M.keep_panels(change)
+  local widths = {}
+  for _, win in ipairs(api.nvim_tabpage_list_wins(0)) do
+    local panel = win ~= S.win and vim.wo[win].winfixwidth and vim.bo[api.nvim_win_get_buf(win)].buftype ~= ""
+    if panel and api.nvim_win_get_config(win).relative == "" and api.nvim_win_get_width(win) < vim.o.columns / 2 then
+      widths[win] = api.nvim_win_get_width(win)
+    end
+  end
+  change()
+  for win, width in pairs(widths) do
+    if api.nvim_win_is_valid(win) and api.nvim_win_get_width(win) ~= width then
+      require("ported.core.polyfill").resize(win, width)
+    end
+  end
+end
+
 function M.make_win(buf)
   M.ensure_hl()
   local c = cfg.get()
   local side = c.side == "right" and "botright" or "topleft"
-  vim.cmd(side .. " " .. target_width(false) .. "vsplit")
+  local width = target_width(false)
+  M.keep_panels(function()
+    vim.cmd(side .. " " .. width .. "vsplit")
+  end)
+  -- Whatever the others were given, this is the one being opened.
+  if api.nvim_win_get_width(0) ~= width then
+    require("ported.core.polyfill").resize(api.nvim_get_current_win(), width)
+  end
   local win = api.nvim_get_current_win()
   api.nvim_win_set_buf(win, buf)
   M.apply_window_options(win)
