@@ -7,8 +7,12 @@ local state = require("custom.terminal_manager.state")
 local utils = require("custom.terminal_manager.utils")
 local hl_mod = require("custom.terminal_manager.highlights")
 local text = require("ui.text")
+local commands = require("custom.terminal_manager.commands")
 
 local M = {}
+
+-- The sidebar window the cursor was in at the last render.
+local entered = nil
 
 function M.render()
   local buf = state.ui.sidebar_buf
@@ -61,7 +65,9 @@ function M.render()
         arrow = "▷ "
       end
 
-      local dot = alive and "●" or "○"
+      -- Filled: at its prompt. Half: running something. Empty: no shell.
+      local running = commands.running(t)
+      local dot = running and "◐" or alive and "●" or "○"
       local icon = (t.profile and t.profile.icon) or "$"
 
       -- Show venv badge if detected
@@ -72,6 +78,12 @@ function M.render()
       -- What a finished shell answered, when it was not fine.
       if not alive and (t.exit_code or 0) ~= 0 then
         venv_badge = venv_badge .. " exit " .. t.exit_code
+      end
+
+      -- The last command failed, and nothing has run since.
+      local last = commands.last(t)
+      if alive and not running and last and (last.code or 0) ~= 0 then
+        venv_badge = venv_badge .. " ✗"
       end
 
       local max_name = math.max(1, w - 9 - text.width(venv_badge))
@@ -156,6 +168,12 @@ function M.render()
 
   state.sidebar_meta = meta
 
+  -- Leave the cursor alone while the list is being used.
+  local using = utils.win_ok(state.ui.sidebar_win) and vim.api.nvim_get_current_win() == state.ui.sidebar_win
+  if using and entered == state.ui.sidebar_win then
+    return
+  end
+  entered = using and state.ui.sidebar_win or nil
   if utils.win_ok(state.ui.sidebar_win) and state.active_id then
     for r, i in pairs(meta.term_rows) do
       if state.terminals[i] and state.terminals[i].id == state.active_id then

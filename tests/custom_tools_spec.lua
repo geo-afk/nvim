@@ -171,6 +171,7 @@ if vim.fn.executable(shell) == 1 then
     vim.g.mapleader = " "
     vim.o.shell = ...
     _G.tm = require("custom.terminal_manager")
+    tm.config.restore = false
     _G.st = require("custom.terminal_manager.state")
     _G.ut = require("custom.terminal_manager.utils")
     if ... == "pwsh" then tm.config.profiles[1].args = { "-NoLogo", "-NoProfile" } end

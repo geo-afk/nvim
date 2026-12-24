@@ -302,6 +302,27 @@ VS Code-style managed terminal panel with profiles, virtualenv detection, and si
 - `<leader>zs` sends the line or selection to the terminal, opening one if needed;
   `<leader>zr` sends the last thing again.
 - Closing or restarting a terminal asks first when something is running in it.
+- Each command shows `✓` or `✗` beside it, with the exit code and time of one that
+  failed or ran long; the title names the command, also while scrolled back.
+  PowerShell and bash get a small script for this when they start (your profile and
+  prompt stay as they are); Nushell and fish do it themselves. Not in `cmd`.
+- `[[` / `]]` go between prompts; `yio` copies a command's output, `vao` selects it
+  with its prompt.
+- A command that ran over 10 s and ends out of sight says so.
+- The terminals of a project come back the next time: names, profiles and folders,
+  not what was running. `exit` closes a terminal.
+
+| Key | Action |
+|---|---|
+| `<leader>zc` | Recent commands: `<CR>` runs one again, `<C-o>` opens its output |
+| `<leader>zo` / `zy` | Open / copy the output of the last command, or the one under the cursor |
+| `<leader>zk` | Clear the terminal |
+| `<leader>zd` | New terminal in the file's folder |
+| `<leader>z1`–`z9` | Go to that terminal |
+| `<leader>zp` | New terminal from a profile or any shell found here |
+
+To turn parts off, set `shell_integration`, `command_marks`, `notify_after` or
+`restore` in `lua/custom/terminal_manager/config.lua`.
 
 ### `custom.pack_manager`
 `<leader>pp`. `c` checks every plugin for updates in the background, `s` shows only

@@ -9,58 +9,77 @@ function M.setup()
   -- ── Panel ─────────────────────────────────────────────────────────────────
   vim.keymap.set("n", "<leader>zt", function()
     require("custom.terminal_manager").toggle()
-  end, { desc = "terminal: toggle panel" })
+  end, { desc = "Toggle panel" })
   vim.keymap.set("n", "<leader>zh", function()
     require("custom.terminal_manager").hide()
-  end, { desc = "terminal: hide panel" })
+  end, { desc = "Hide panel" })
   vim.keymap.set("n", "<leader>zT", function()
     require("custom.terminal_manager").focus_sidebar()
-  end, { desc = "terminal: focus sidebar" })
+  end, { desc = "Focus sidebar" })
   vim.keymap.set("n", "<leader>zf", function()
     require("custom.terminal_manager").toggle_mode()
-  end, { desc = "terminal: toggle floating mode" })
+  end, { desc = "Toggle floating mode" })
   vim.keymap.set("n", "<leader>zn", function()
     require("custom.terminal_manager").new_term()
-  end, { desc = "terminal: new terminal" })
+  end, { desc = "New terminal" })
+
+  for n = 1, 9 do
+    vim.keymap.set("n", "<leader>z" .. n, function()
+      require("custom.terminal_manager").go_to(n)
+    end, { desc = "Go to terminal " .. n })
+  end
 
   -- ── Profile ───────────────────────────────────────────────────────────────
   vim.keymap.set("n", "<leader>zp", function()
     require("custom.terminal_manager").pick_profile(function(p)
       require("custom.terminal_manager").new_term(nil, p.name)
     end, "New terminal profile:")
-  end, { desc = "terminal: new from profile" })
+  end, { desc = "New from profile" })
 
   vim.keymap.set("n", "<leader>zP", function()
     require("custom.terminal_manager.profile_manager").open()
-  end, { desc = "terminal: profile manager" })
+  end, { desc = "Profile manager" })
 
   -- ── Split ─────────────────────────────────────────────────────────────────
   vim.keymap.set("n", "<leader>z|", function()
     require("custom.terminal_manager.split").toggle()
-  end, { desc = "terminal: toggle split pane" })
+  end, { desc = "Toggle split pane" })
 
   vim.keymap.set("n", "<leader>z<", function()
     require("custom.terminal_manager.split").focus(1)
-  end, { desc = "terminal: focus primary pane" })
+  end, { desc = "Focus primary pane" })
 
   vim.keymap.set("n", "<leader>z>", function()
     require("custom.terminal_manager.split").focus(2)
-  end, { desc = "terminal: focus secondary pane" })
+  end, { desc = "Focus secondary pane" })
 
   vim.keymap.set("n", "<leader>zx", function()
     require("custom.terminal_manager.split").swap()
-  end, { desc = "terminal: swap split terminals" })
+  end, { desc = "Swap split terminals" })
 
   -- ── Send selection ────────────────────────────────────────────────────────
   vim.keymap.set("x", "<leader>zs", function()
     require("custom.terminal_manager").send_selection()
-  end, { desc = "terminal: send selection" })
+  end, { desc = "Send selection" })
   vim.keymap.set("n", "<leader>zs", function()
     require("custom.terminal_manager").send_line()
-  end, { desc = "terminal: send line" })
+  end, { desc = "Send line" })
   vim.keymap.set("n", "<leader>zr", function()
     require("custom.terminal_manager").send_last()
-  end, { desc = "terminal: send last again" })
+  end, { desc = "Send last again" })
+
+  -- ── What was run ──────────────────────────────────────────────────────────
+  for lhs, spec in pairs({
+    ["<leader>zc"] = { "recent_commands", "Recent commands" },
+    ["<leader>zo"] = { "show_output", "Open command output" },
+    ["<leader>zy"] = { "copy_output", "Copy command output" },
+    ["<leader>zk"] = { "clear", "Clear terminal" },
+    ["<leader>zd"] = { "new_here", "New terminal in file's folder" },
+  }) do
+    vim.keymap.set("n", lhs, function()
+      require("custom.terminal_manager")[spec[1]]()
+    end, { desc = spec[2] })
+  end
 
   -- ── Commands ──────────────────────────────────────────────────────────────
   vim.api.nvim_create_user_command("TerminalNew", function(opts)
@@ -102,6 +121,10 @@ function M.setup()
   vim.api.nvim_create_user_command("TerminalPanel", function()
     require("custom.terminal_manager").set_mode("panel")
   end, { desc = "Switch terminal manager to panel mode" })
+
+  vim.api.nvim_create_user_command("TerminalCommands", function()
+    require("custom.terminal_manager").recent_commands()
+  end, { desc = "Commands run in the terminals" })
 
   vim.api.nvim_create_user_command("TerminalHide", function()
     require("custom.terminal_manager").hide()

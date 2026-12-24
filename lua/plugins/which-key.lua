@@ -42,7 +42,7 @@ wk.setup({
     { "<leader>b", group = "Buffer", icon = { icon = "󰓩 ", hl = "MiniIconsCyan" } },
     { "<leader>c", group = "Code / LSP", icon = { icon = "󰘦 ", hl = "MiniIconsGreen" } },
     -- { "<leader>d", group = "Diagnostics", icon = { icon = "󱖫 ", hl = "MiniIconsRed" } },
-    { "<leader>e", group = "Explorer", icon = { icon = "󰙅 ", hl = "MiniIconsBrown" } },
+    { "<leader>e", icon = { icon = "󰙅 ", hl = "MiniIconsBrown" } },
     -- { "<leader>f", group = "Format", icon = { icon = "󰉿 ", hl = "MiniIconsAzure" } },
     { "<leader>g", group = "Git", icon = { icon = "󰊢 ", hl = "MiniIconsOrange" } },
     { "<leader>G", group = "Go Debugger", icon = { icon = "󰃤 ", hl = "MiniIconsRed" } },
@@ -102,6 +102,17 @@ wk.setup({
     { "<leader>wa", icon = { icon = "󰆓 ", hl = "MiniIconsBlue" } },
     { "<leader>ww", icon = { icon = "󰆓 ", hl = "MiniIconsBlue" } },
     -- { "<leader>tt", icon = { icon = "󰚈 ", hl = "MiniIconsGrey" } },
+
+    -- Nine rows that all say the same: they work, and are in the terminal's help.
+    { "<leader>z1", hidden = true },
+    { "<leader>z2", hidden = true },
+    { "<leader>z3", hidden = true },
+    { "<leader>z4", hidden = true },
+    { "<leader>z5", hidden = true },
+    { "<leader>z6", hidden = true },
+    { "<leader>z7", hidden = true },
+    { "<leader>z8", hidden = true },
+    { "<leader>z9", hidden = true },
 
     -- ── Java (<leader>j*) ────────────────────────────────────────────────────
     { "<leader>ja", icon = { icon = "󱂬 ", hl = "MiniIconsCyan" }, cond = has_map("<leader>ja") },

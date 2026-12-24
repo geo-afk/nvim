@@ -45,6 +45,35 @@ only skimmed, not read line by line; nothing below is a verdict on them.
 - **`q` did not record macros in Git projects**: gitsigns' `on_attach` mapped `q` and
   `<Esc>` to `:pclose` in every tracked file. Removed.
 
+## Terminal: what VS Code and IntelliJ do
+
+| Idea | From | Here |
+|---|---|---|
+| Shell integration: prompts, commands and exit codes marked (OSC 133), folder tracked (OSC 7) | VS Code | `shell/`, `commands.lua` |
+| Success or failure beside each command | VS Code | Sign column; symbol as well as colour |
+| Run recent command; open or copy a command's output | VS Code | `<leader>zc`, `zo`, `zy`, `io` / `ao` |
+| The command stays in view while its output scrolls | VS Code | In the terminal's title |
+| Terminals restored with names and folders | IntelliJ | `sessions.lua`; a shell starts when shown |
+| Shells found by themselves | both | `<leader>zp` |
+
+Sources: [VS Code shell integration](https://code.visualstudio.com/docs/terminal/shell-integration),
+[VS Code terminal basics](https://code.visualstudio.com/docs/terminal/basics),
+[JetBrains' new terminal](https://blog.jetbrains.com/idea/2025/04/jetbrains-terminal-a-new-architecture),
+[IntelliJ terminal](https://www.jetbrains.com/help/idea/terminal.html),
+[OSC 133 in PowerShell](https://learn.microsoft.com/en-us/windows/terminal/tutorials/shell-integration).
+
+Found on the way: a terminal in the second pane never got its exit code, links or
+startup command; splitting with one terminal showed it twice; `<leader>z1`–`z9` were in
+the help but did not exist; a relative
+path in the output was looked up in Neovim's folder, not the terminal's; closing Git
+Bash always asked, because its `bash.exe` starts another.
+
+## Key descriptions
+
+which-key showed "Load plugins.telescope" for 37 keys until their module was loaded.
+Every key in the loader's specs now carries its description, which costs nothing at
+startup; `loader_spec` fails for one that does not.
+
 ## Scrolling and typing speed
 
 Measured in the full config, per key, screen redrawn each time (`<C-e>` / `<C-d>` /

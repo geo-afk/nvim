@@ -6,8 +6,27 @@
 local state = require("custom.terminal_manager.state")
 local utils = require("custom.terminal_manager.utils")
 local profiles = require("custom.terminal_manager.profiles")
+local commands = require("custom.terminal_manager.commands")
 
 local M = {}
+
+--- Add a terminal to the list; its shell starts when it is shown.
+---@param name string|nil
+---@param profile table|nil
+---@param cwd string|nil
+---@return table terminal entry
+function M.add(name, profile, cwd)
+  local id = state.next_id
+  state.next_id = id + 1
+  local entry = {
+    id = id,
+    name = name and name ~= "" and name or ("terminal " .. id),
+    profile = profile or profiles.default_profile(),
+    cwd = cwd,
+  }
+  state.terminals[#state.terminals + 1] = entry
+  return entry
+end
 
 function M.open(mode)
   local target_mode = mode or "panel"
@@ -23,15 +42,9 @@ function M.open(mode)
     state.panel_hidden = false
   end
 
+  require("custom.terminal_manager.sessions").restore()
   if #state.terminals == 0 then
-    local id = state.next_id
-    state.next_id = state.next_id + 1
-    table.insert(state.terminals, {
-      id = id,
-      name = "terminal " .. id,
-      buf = nil,
-      profile = profiles.default_profile(),
-    })
+    M.add()
   end
 
   local t = utils.find_term(state.active_id) or state.terminals[1]
@@ -106,16 +119,11 @@ end
 ---@param n string?
 ---@param profile table?
 local function create(n, profile)
-  local id = state.next_id
-  state.next_id = state.next_id + 1
-  n = (n and n ~= "") and n or ((profile and profile.name) or ("terminal " .. id))
-  local entry = { id = id, name = n, buf = nil, profile = profile or profiles.default_profile() }
-  table.insert(state.terminals, entry)
+  require("custom.terminal_manager.sessions").restore()
+  local entry = M.add((n and n ~= "") and n or (profile and profile.name), profile)
   if not require("custom.terminal_manager.terminal").show(entry, "panel") then
     table.remove(state.terminals)
-    if state.next_id == id + 1 then
-      state.next_id = id
-    end
+    state.next_id = entry.id
   end
 end
 
@@ -152,13 +160,7 @@ function M.new_term(name, prof_name)
   end
 
   if prof_name then
-    local prof = nil
-    for _, p in ipairs(profs) do
-      if p.name == prof_name then
-        prof = p
-        break
-      end
-    end
+    local prof = profiles.find_profile(prof_name)
     if not prof then
       vim.notify("TermManager: unknown profile '" .. prof_name .. "'", vim.log.levels.WARN)
     end
@@ -212,6 +214,34 @@ function M.delete_term(id)
   require("custom.terminal_manager.terminal").show(state.terminals[math.min(idx, #state.terminals)])
 end
 
+--- Drop a terminal whose shell has ended, and go on to the next one if it was
+--- on the screen.
+---@param t table terminal entry
+function M.exited(t)
+  local _, idx = utils.find_term(t.id)
+  if not idx then
+    return
+  end
+  local shown = state.active_id == t.id and (utils.panel_open() or utils.float_open())
+  if shown and #state.terminals > 1 then
+    M.delete_term(t.id)
+    return
+  end
+  if utils.buf_ok(t.buf) then
+    pcall(vim.api.nvim_buf_delete, t.buf, { force = true })
+  end
+  table.remove(state.terminals, idx)
+  if state.active_id == t.id then
+    state.active_id = nil
+  end
+  if #state.terminals == 0 then
+    M.close()
+    return
+  end
+  require("custom.terminal_manager.sidebar").render()
+  require("custom.terminal_manager.winbar").update_all()
+end
+
 function M.focus_sidebar()
   if state.display_mode == "float" then
     M.set_mode("panel")
@@ -231,7 +261,8 @@ function M.focus_sidebar()
 end
 
 function M.pick_profile(callback, prompt)
-  local profs = require("custom.terminal_manager").config.profiles
+  local profs = vim.list_extend({}, require("custom.terminal_manager").config.profiles)
+  vim.list_extend(profs, profiles.detected())
   if #profs == 0 then
     vim.notify("TermManager: no profiles configured", vim.log.levels.WARN)
     return
@@ -290,13 +321,168 @@ function M.send_line()
   end
 end
 
---- Send again what was sent last: run the tests, edit, run them again.
+--- Run again what was sent last or, when nothing was, the last command typed
+--- in the terminal: run the tests, edit, run them again.
 function M.send_last()
+  local typed = commands.last(utils.find_term(state.active_id))
   if last_sent then
     M._send_lines(last_sent)
+  elseif typed then
+    M._send_lines(vim.split(typed.text, "\n"))
   else
-    vim.notify("TermManager: nothing has been sent yet", vim.log.levels.INFO)
+    vim.notify("TermManager: nothing has been run yet", vim.log.levels.INFO)
   end
+end
+
+--- Show terminal number `n` of the list.
+---@param n integer
+function M.go_to(n)
+  require("custom.terminal_manager.sessions").restore()
+  local t = state.terminals[n]
+  if t then
+    require("custom.terminal_manager.terminal").show(t)
+  else
+    vim.notify(("TermManager: there is no terminal %d"):format(n), vim.log.levels.INFO)
+  end
+end
+
+--- A terminal in the folder of the file being edited.
+function M.new_here()
+  local name = vim.api.nvim_buf_get_name(0)
+  local dir = vim.bo.buftype == "" and name ~= "" and vim.fs.dirname(name) or nil
+  if not dir or vim.fn.isdirectory(dir) == 0 then
+    dir = vim.fn.getcwd()
+  end
+  M.open_at(vim.fs.normalize(dir))
+end
+
+--- The terminal to act on: the one the cursor is in, or the active one.
+local function current()
+  return commands.term_of(vim.api.nvim_get_current_buf()) or utils.find_term(state.active_id)
+end
+
+--- Empty the terminal: its screen and everything scrolled off it.
+function M.clear()
+  local t = current()
+  if not t or not utils.term_alive(t.buf) then
+    vim.notify("TermManager: no running terminal", vim.log.levels.INFO)
+    return
+  end
+  if commands.running(t) or utils.running(t.buf) then
+    vim.notify("TermManager: a command is still running", vim.log.levels.INFO)
+    return
+  end
+  local buf = t.buf
+  vim.fn.chansend(vim.bo[buf].channel, "\f")
+  vim.defer_fn(function()
+    if utils.buf_ok(buf) then
+      local keep = vim.bo[buf].scrollback
+      vim.bo[buf].scrollback = 1
+      vim.bo[buf].scrollback = keep
+    end
+  end, 150)
+end
+
+--- Every command run in the terminals, newest first: run one again, or read
+--- what it printed.
+function M.recent_commands()
+  local entries = commands.recent()
+  if #entries == 0 then
+    vim.notify(
+      "TermManager: no commands yet. They are recorded for PowerShell, bash, Nushell and fish",
+      vim.log.levels.INFO
+    )
+    return
+  end
+  local items = vim.tbl_map(function(entry)
+    local rec = entry.rec
+    local symbol, hl, words = commands.result(rec)
+    return {
+      label = (rec.text:gsub("%s*\n%s*", " ⏎ ")),
+      detail = table.concat({ words, entry.t.name, rec.cwd and vim.fn.fnamemodify(rec.cwd, ":~") or nil }, " · "),
+      icon = symbol,
+      group = hl,
+      entry = entry,
+    }
+  end, entries)
+  require("ui.picker").open(items, {
+    title = " Recent commands ",
+    name = "terminal-commands",
+    filter = true,
+    select_hint = "run again",
+    on_select = function(item)
+      M._send_lines(vim.split(item.entry.rec.text, "\n"))
+    end,
+    actions = {
+      ["<C-o>"] = {
+        function(item)
+          M.show_output(item.entry.t, item.entry.rec)
+        end,
+        "output",
+      },
+      ["<C-y>"] = {
+        function(item)
+          vim.fn.setreg("+", item.entry.rec.text)
+          vim.notify("TermManager: copied the command", vim.log.levels.INFO)
+        end,
+        "copy",
+      },
+    },
+  })
+end
+
+--- The command meant by "the output": the one under the cursor in a terminal,
+--- or else the last that ran.
+local function chosen()
+  local t = current()
+  local rec
+  if t and t.buf == vim.api.nvim_get_current_buf() then
+    rec = commands.at(t, vim.api.nvim_win_get_cursor(0)[1] - 1)
+  end
+  return t, rec or commands.running(t) or commands.last(t)
+end
+
+--- Open what a command printed in a buffer of its own, to search and copy.
+---@param t table|nil
+---@param rec table|nil
+function M.show_output(t, rec)
+  if not rec then
+    t, rec = chosen()
+  end
+  local lines = t and rec and commands.output(t, rec)
+  if not lines then
+    vim.notify("TermManager: no output to show", vim.log.levels.INFO)
+    return
+  end
+  -- Beside the file being edited, not squeezed into the panel.
+  local win = require("custom.terminal_manager.links").editor_win()
+  if win then
+    vim.api.nvim_set_current_win(win)
+  end
+  vim.cmd("belowright new")
+  local buf = vim.api.nvim_get_current_buf()
+  vim.bo[buf].buftype = "nofile"
+  vim.bo[buf].bufhidden = "wipe"
+  vim.bo[buf].swapfile = false
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  vim.bo[buf].modifiable = false
+  pcall(vim.api.nvim_buf_set_name, buf, ("output %d: %s"):format(buf, rec.text:match("^[^\n]*"):sub(1, 60)))
+  vim.keymap.set("n", "q", "<Cmd>close<CR>", { buffer = buf, nowait = true, desc = "Close" })
+end
+
+--- Copy what a command printed.
+function M.copy_output()
+  local t, rec = chosen()
+  local lines = t and rec and commands.output(t, rec)
+  if not lines then
+    vim.notify("TermManager: no output to copy", vim.log.levels.INFO)
+    return
+  end
+  vim.fn.setreg("+", table.concat(lines, "\n") .. "\n")
+  vim.notify(
+    ("TermManager: copied %d line%s of `%s`"):format(#lines, #lines == 1 and "" or "s", rec.text:match("^[^\n]*")),
+    vim.log.levels.INFO
+  )
 end
 
 function M.send_selection()

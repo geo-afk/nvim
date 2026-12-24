@@ -88,8 +88,16 @@ local function parse_python_file(s)
   return nil
 end
 
---- Resolve a possibly-relative path against Neovim's cwd.
-local function resolve_path(raw_path)
+--- Resolve a possibly-relative path against the folder the terminal in `buf`
+--- is in, or Neovim's.
+local function resolve_path(raw_path, buf)
+  local t = require("custom.terminal_manager.commands").term_of(buf)
+  if t and t.cwd and not raw_path:match("^[/\\~]") and not raw_path:match("^%a:") then
+    local there = vim.fs.joinpath(t.cwd, raw_path)
+    if vim.uv.fs_stat(there) then
+      return there
+    end
+  end
   -- Use :p expansion to resolve relative paths and normalize absolute paths
   -- in a cross-platform way. This correctly handles C:\ style Windows paths.
   return vim.fn.fnamemodify(raw_path, ":p")
@@ -265,6 +273,8 @@ local function pick_target_win()
   return nil
 end
 
+M.editor_win = pick_target_win
+
 --- Open the URL or file:line reference under the cursor.
 function M.open_at_cursor()
   local buf = vim.api.nvim_get_current_buf()
@@ -291,7 +301,7 @@ function M.open_at_cursor()
     return
   end
 
-  local path = resolve_path(loc.path)
+  local path = resolve_path(loc.path, buf)
   if vim.fn.filereadable(path) ~= 1 then
     vim.notify("TermManager: file not found: " .. path, vim.log.levels.WARN)
     return

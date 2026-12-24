@@ -30,7 +30,9 @@
 --   <leader>zn     new terminal        <leader>z>   focus pane 2
 --   <leader>zT     focus sidebar       <leader>zx   swap panes
 --   <leader>zp     pick profile        <leader>z1-9 jump to #N
---   <leader>zP     profile manager
+--   <leader>zP     profile manager     <leader>zd   new, in the file's folder
+--   <leader>zc     recent commands     <leader>zk   clear
+--   <leader>zo     output in a buffer  <leader>zy   copy output
 --
 -- KEYMAPS (terminal, insert mode)
 --   <Esc><Esc>     normal mode         <C-f>  search in terminal
@@ -38,6 +40,7 @@
 --
 -- KEYMAPS (terminal, normal mode)
 --   <C-f>  search    gx/gf  open link/file:line    gl  list links
+--   [[ ]]  previous / next prompt     io / ao  a command's output / all of it
 --
 -- COMMANDS
 --   :TerminalNew [name]   :TerminalProfiles   :TerminalProfileNew
@@ -63,6 +66,9 @@
 --   search.lua          floating search-within-terminal UI
 --   links.lua           URL + file:line detection / navigation
 --   venv.lua            virtual environment detection
+--   shell/              scripts that make a shell mark its commands
+--   commands.lua        what ran in each terminal, and how it ended
+--   sessions.lua        a project's terminals, from one Neovim to the next
 --   api.lua             public API
 --   autocmds.lua        plugin autocommands
 --   keymaps.lua         global keymaps + :Terminal* commands
@@ -99,6 +105,12 @@ M._send_lines = api._send_lines
 M.send_selection = api.send_selection
 M.send_line = api.send_line
 M.send_last = api.send_last
+M.new_here = api.new_here
+M.clear = api.clear
+M.go_to = api.go_to
+M.recent_commands = api.recent_commands
+M.show_output = api.show_output
+M.copy_output = api.copy_output
 
 require("custom.terminal_manager.autocmds").setup()
 require("custom.terminal_manager.keymaps").setup()

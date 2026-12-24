@@ -157,11 +157,11 @@ loader.register({
     mod = "custom.autoclose",
     event = { "BufReadPost", "BufNewFile", "InsertEnter" },
     keys = {
-      "<leader>aa",
-      "<leader>ad",
-      "<leader>ar",
-      "<leader>an",
-      "<leader>as",
+      { "<leader>aa", desc = "Surround word under cursor" },
+      { "<leader>ad", desc = "Delete surrounding pair" },
+      { "<leader>ar", desc = "Replace surrounding pair" },
+      { "<leader>an", desc = "Surround Treesitter node under cursor" },
+      { "<leader>as", desc = "Surround motion" },
     },
     config = function(autoclose)
       autoclose.setup()
@@ -178,7 +178,7 @@ loader.register({
   {
     mod = "custom.pack_manager",
     cmd = "PackManager",
-    keys = "<leader>pp",
+    keys = { { "<leader>pp", desc = "Pack manager" } },
     config = function(pack_manager)
       pack_manager.setup()
     end,
@@ -221,7 +221,7 @@ loader.register({
   },
   {
     mod = "custom.lazygit",
-    keys = "<leader>gg",
+    keys = { { "<leader>gg", desc = "LazyGit" } },
     config = function(lazygit)
       lazygit.setup()
     end,
@@ -229,7 +229,7 @@ loader.register({
   {
     mod = "custom.explorer",
     cmd = { "Explorer", "ExplorerReveal", "ExplorerProjects", "ExplorerProjectPin" },
-    keys = "<leader>e",
+    keys = { { "<leader>e", desc = "Toggle explorer" } },
     config = function(explorer)
       explorer.setup()
     end,
@@ -242,6 +242,7 @@ loader.register({
       "TerminalProfileNew",
       "TerminalAutomation",
       "TerminalSplit",
+      "TerminalCommands",
       "TerminalHide",
       "TerminalSearch",
       "TerminalFloat",
@@ -249,20 +250,25 @@ loader.register({
       "TerminalEnvAdd",
     },
     keys = {
-      "<leader>zt",
-      "<leader>z|",
-      "<leader>z<",
-      "<leader>z>",
-      "<leader>zx",
-      "<leader>zh",
-      "<leader>zf",
-      "<leader>zn",
-      "<leader>zT",
-      "<leader>zp",
-      "<leader>zP",
-      { "<leader>zs", mode = "x" },
-      "<leader>zs",
-      "<leader>zr",
+      { "<leader>zt", desc = "Toggle panel" },
+      { "<leader>z|", desc = "Toggle split pane" },
+      { "<leader>z<", desc = "Focus primary pane" },
+      { "<leader>z>", desc = "Focus secondary pane" },
+      { "<leader>zx", desc = "Swap split terminals" },
+      { "<leader>zh", desc = "Hide panel" },
+      { "<leader>zf", desc = "Toggle floating mode" },
+      { "<leader>zn", desc = "New terminal" },
+      { "<leader>zT", desc = "Focus sidebar" },
+      { "<leader>zp", desc = "New from profile" },
+      { "<leader>zP", desc = "Profile manager" },
+      { "<leader>zs", mode = "x", desc = "Send selection" },
+      { "<leader>zs", desc = "Send line" },
+      { "<leader>zr", desc = "Send last again" },
+      { "<leader>zc", desc = "Recent commands" },
+      { "<leader>zo", desc = "Open command output" },
+      { "<leader>zy", desc = "Copy command output" },
+      { "<leader>zk", desc = "Clear terminal" },
+      { "<leader>zd", desc = "New terminal in file's folder" },
     },
   },
 
@@ -452,10 +458,10 @@ loader.register({
     },
     keys = {
       { "<leader>v", group = "Workspace Manager", icon = { icon = "󰸍 ", hl = "MiniIconsBlue" } },
-      { "<leader>vs", desc = "Stashed Workspaces" },
-      { "<leader>vr", desc = "Restore Workspace" },
-      { "<leader>vt", desc = "Stash Workspace" },
-      { "<leader>vp", desc = "Restore" },
+      { "<leader>vs", desc = "Stash current window" },
+      { "<leader>vr", desc = "Restore most recent" },
+      { "<leader>vt", desc = "Toggle stash / restore" },
+      { "<leader>vp", desc = "Pick a stashed window" },
     },
     config = function(workspace_manager)
       workspace_manager.setup()

@@ -27,6 +27,11 @@ function M.setup()
   -- ── Glyph-level highlights (applied over the full-line hl) ────────────────
   hl("TermManagerArrow", { link = "DiagnosticOk" }) -- ▶ on the active row
 
+  -- ── How a command ended ───────────────────────────────────────────────────
+  hl("TermManagerPassed", { link = "DiagnosticOk" })
+  hl("TermManagerFailed", { link = "DiagnosticError" })
+  hl("TermManagerRunning", { link = "DiagnosticInfo" })
+
   -- ── Winbar ────────────────────────────────────────────────────────────────
   hl("TermManagerWinbarDot", { link = "DiagnosticOk" })
   hl("TermManagerWinbar", { link = "WinBar" })

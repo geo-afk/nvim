@@ -17,12 +17,73 @@ function M.find_profile(name)
   if not name or name == "" then
     return nil
   end
-  for _, p in ipairs(cfg().profiles) do
-    if p.name == name then
-      return p
+  for _, list in ipairs({ cfg().profiles, M.detected() }) do
+    for _, p in ipairs(list) do
+      if p.name == name then
+        return p
+      end
     end
   end
   return nil
+end
+
+local detected = nil ---@type table[]|nil
+
+--- Shells found on this machine that no profile starts. Looked for once, when
+--- first asked, and never saved.
+---@return table[]
+function M.detected()
+  if detected then
+    return detected
+  end
+  local function base(shell)
+    local exe = M.shell_cmd_display(shell)
+    return vim.fs.basename(vim.fs.normalize(exe)):lower():gsub("%.exe$", "")
+  end
+  local have = {}
+  for _, p in ipairs(cfg().profiles) do
+    have[base(p.shell or utils.get_shell())] = true
+  end
+
+  local candidates = {
+    { "PowerShell", "pwsh", "blue" },
+    { "Windows PowerShell", "powershell", "cyan" },
+    { "Command Prompt", "cmd", "white" },
+    { "Bash", "bash", "yellow" },
+    { "Zsh", "zsh", "green" },
+    { "Fish", "fish", "green" },
+    { "Nushell", "nu", "magenta" },
+  }
+  detected = {}
+  for _, c in ipairs(candidates) do
+    local name, exe, color = c[1], c[2], c[3]
+    if not have[exe] then
+      local shell = vim.fn.executable(exe) == 1 and exe or nil
+      if vim.fn.has("win32") == 1 and exe == "bash" then
+        -- The bash on PATH may be Linux in WSL; Git's sits beside git.
+        shell = nil
+        for dir in vim.fs.parents(vim.fs.normalize(vim.fn.exepath("git"))) do
+          if vim.uv.fs_stat(dir .. "/bin/bash.exe") then
+            shell = dir .. "/bin/bash.exe"
+            break
+          end
+        end
+        name = "Git Bash"
+      end
+      if shell then
+        detected[#detected + 1] = {
+          name = name,
+          shell = shell,
+          args = {},
+          env = {},
+          icon = "$",
+          color = color,
+          description = "Found on this machine",
+        }
+      end
+    end
+  end
+  return detected
 end
 
 function M.default_profile()
@@ -151,7 +212,7 @@ function M.register_profile_keymaps()
         end
         -- None open → create one (M.new_term now defaults to panel)
         tm.new_term(nil, pname)
-      end, { desc = "terminal: open profile '" .. pname .. "'" })
+      end, { desc = "Open profile '" .. pname .. "'" })
       registered_keymaps[#registered_keymaps + 1] = km
     end
   end

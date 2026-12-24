@@ -54,6 +54,13 @@ function M.setup()
         require("custom.terminal_manager").focus_sidebar()
       end, ko("focus sidebar"))
 
+      -- The output of the command the cursor is on: `yio`, `vao`.
+      for lhs, whole in pairs({ io = false, ao = true }) do
+        vim.keymap.set({ "x", "o" }, lhs, function()
+          require("custom.terminal_manager.commands").select(ev.buf, whole)
+        end, ko(whole and "command with its output" or "command output"))
+      end
+
       -- Link navigation (gx/gf/gl) is wired by links.attach()
     end,
   })
@@ -123,6 +130,13 @@ function M.setup()
           require("custom.terminal_manager.sidebar").render()
         end)
       end
+    end,
+  })
+
+  vim.api.nvim_create_autocmd("VimLeavePre", {
+    group = aug,
+    callback = function()
+      pcall(require("custom.terminal_manager.sessions").save)
     end,
   })
 

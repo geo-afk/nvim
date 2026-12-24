@@ -16,51 +16,13 @@
 
 local state = require("custom.terminal_manager.state")
 local utils = require("custom.terminal_manager.utils")
-local env_file = require("custom.terminal_manager.env")
 
 local M = {}
 
 -- ── Helpers ───────────────────────────────────────────────────────────────────
 
 local function show_in_win(win, t)
-  if not t or not utils.win_ok(win) then
-    return
-  end
-
-  if not utils.buf_ok(t.buf) then
-    t.buf = require("ui.buffer").create_raw(false, false)
-    utils.buf_opt(t.buf, "bufhidden", "hide")
-  end
-
-  vim.api.nvim_win_set_buf(win, t.buf)
-
-  if not utils.term_alive(t.buf) then
-    -- Spawn shell in that window
-    local profiles = require("custom.terminal_manager.profiles")
-    local profile = t.profile or {}
-    local cmd = profiles.profile_cmd(profile)
-    local env = profiles.profile_env(profile)
-    env = env_file.apply(env, vim.uv.cwd())
-    -- Apply venv env if present
-    if t.venv and t.venv.env then
-      env = vim.tbl_extend("force", env, t.venv.env)
-    end
-    local cwd = (profile.cwd and profile.cwd ~= "") and vim.fn.expand(profile.cwd) or vim.fn.getcwd()
-
-    vim.api.nvim_win_call(win, function()
-      vim.fn.jobstart(cmd, {
-        term = true,
-        env = env,
-        cwd = cwd,
-        on_exit = function()
-          vim.schedule(function()
-            require("custom.terminal_manager.sidebar").render()
-            require("custom.terminal_manager.winbar").update_all()
-          end)
-        end,
-      })
-    end)
-  end
+  require("custom.terminal_manager.terminal").show_in_win(t, win)
 end
 
 local function apply_win_opts(win)
@@ -92,12 +54,12 @@ function M.open(t)
   -- Choose a terminal for the second pane.
   local t2 = t
   if not t2 then
-    -- Try the next terminal after active_id
-    local current_t, idx = require("custom.terminal_manager.utils").find_term(state.active_id)
-    if idx and state.terminals[idx + 1] then
-      t2 = state.terminals[idx + 1]
-    elseif state.terminals[1] then
-      t2 = state.terminals[1]
+    -- The next terminal in the list. With no other, a new one in the same
+    -- folder: one terminal shown twice is no use.
+    local current, idx = utils.find_term(state.active_id)
+    t2 = idx and #state.terminals > 1 and state.terminals[idx % #state.terminals + 1] or nil
+    if not t2 then
+      t2 = require("custom.terminal_manager.api").add(nil, current and current.profile, current and current.cwd)
     end
   end
 

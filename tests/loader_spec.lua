@@ -40,4 +40,34 @@ loader.register({
 })
 assert_ok(not loader.load("test_loader.cycle_a"), "dependency cycle must fail")
 
+-- Every key that waits for its module says what it does: until the module is
+-- loaded, the spec is all which-key has to show.
+do
+  local real, specs = package.loaded["custom.loader"], {}
+  package.loaded["custom.loader"] = {
+    setup = function() end,
+    load = function() end,
+    bootstrap = function() end,
+    register = function(list) vim.list_extend(specs, list) end,
+  }
+  package.loaded["custom.loader.pack"] = { enable = function() end }
+  dofile("init.lua")
+  dofile("lua/plugins/init.lua")
+  collectgarbage("restart")
+  package.loaded["custom.loader"], package.loaded["custom.loader.pack"] = real, nil
+
+  local keys, silent = 0, {}
+  for _, spec in ipairs(specs) do
+    local list = type(spec.keys) == "string" and { spec.keys } or spec.keys or {}
+    for _, key in ipairs(list) do
+      keys = keys + 1
+      if type(key) ~= "table" or not (key.desc or key.group) then
+        silent[#silent + 1] = spec.mod .. " " .. (type(key) == "table" and key[1] or key)
+      end
+    end
+  end
+  assert_ok(keys > 100, "the specs were read: " .. keys)
+  assert_ok(#silent == 0, "keys without a description: " .. table.concat(silent, ", "))
+end
+
 print("Loader tests passed!")

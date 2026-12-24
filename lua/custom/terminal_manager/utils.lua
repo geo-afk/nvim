@@ -101,16 +101,28 @@ function M.running(buf)
   if not ok then
     return nil
   end
-  local got, children = pcall(vim.api.nvim_get_proc_children, pid)
-  for _, child in ipairs(got and children or {}) do
-    local info = vim.api.nvim_get_proc(child)
-    local name = info and info.name or "a process"
-    -- The console Windows gives every program is not something it runs.
-    if name:lower() ~= "conhost.exe" then
-      return name
+  local shell = vim.api.nvim_get_proc(pid)
+  shell = shell and shell.name:lower()
+
+  local function busy(parent, deeper)
+    local got, children = pcall(vim.api.nvim_get_proc_children, parent)
+    for _, child in ipairs(got and children or {}) do
+      local info = vim.api.nvim_get_proc(child)
+      local name = info and info.name or "a process"
+      if deeper and name:lower() == shell then
+        -- Git's bash.exe only starts the real one.
+        local inner = busy(child, false)
+        if inner then
+          return inner
+        end
+      elseif name:lower() ~= "conhost.exe" then
+        -- The console Windows gives every program is not something it runs.
+        return name
+      end
     end
+    return nil
   end
-  return nil
+  return busy(pid, shell == "bash.exe")
 end
 
 --- Run `action`, asking first when that would end something running in `t`.
@@ -118,7 +130,8 @@ end
 ---@param verb string "Close" | "Restart"
 ---@param action fun()
 function M.unless_busy(t, verb, action)
-  local running = M.running(t.buf)
+  local now = require("custom.terminal_manager.commands").running(t)
+  local running = M.running(t.buf) or (now and now.text:match("^[^\n]*"))
   if not running then
     action()
     return

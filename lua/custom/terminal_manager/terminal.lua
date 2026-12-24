@@ -10,8 +10,12 @@ local env_file = require("custom.terminal_manager.env")
 
 local M = {}
 
-local function resolve_cwd(profile)
-  local cwd = (profile or {}).cwd
+--- Where a shell starts: the folder it was last in, or its profile's.
+local function resolve_cwd(t)
+  if t.cwd and vim.fn.isdirectory(t.cwd) == 1 then
+    return t.cwd
+  end
+  local cwd = (t.profile or {}).cwd
   if not cwd or cwd == "" then
     return vim.fn.getcwd()
   end
@@ -29,8 +33,9 @@ local function spawn_in_win(t, win)
   local profile = t.profile or {}
   local cmd = profiles.profile_cmd(profile)
   local env = profiles.profile_env(profile)
-  local cwd = resolve_cwd(profile)
+  local cwd = resolve_cwd(t)
   t.exit_code = nil
+  t.cwd = nil
   env = env_file.apply(env, vim.uv.cwd())
 
   -- Detect venv and inject its env.
@@ -40,6 +45,15 @@ local function spawn_in_win(t, win)
     env = vim.tbl_extend("force", env, venv.env)
   end
 
+  local plain = cmd
+  if require("custom.terminal_manager").config.shell_integration then
+    local extra
+    cmd, extra = require("custom.terminal_manager.shell").wrap(cmd)
+    env = extra and vim.tbl_extend("force", env, extra) or env
+  end
+  require("custom.terminal_manager.commands").attach(t)
+
+  local buf = t.buf
   vim.api.nvim_win_call(win, function()
     vim.fn.jobstart(cmd, {
       term = true,
@@ -47,9 +61,16 @@ local function spawn_in_win(t, win)
       cwd = cwd,
       on_exit = function(_, code)
         vim.schedule(function()
+          -- The answer of a shell that was restarted since is old news.
+          if t.buf and t.buf ~= buf then
+            return
+          end
           t.exit_code = code
-          if profile.close_on_exit then
-            require("custom.terminal_manager").delete_term(t.id)
+          t.pending = nil
+          -- `exit` closes a terminal; one that failed stays to be read. (Neovim
+          -- does the former itself for a shell started with no arguments.)
+          if profile.close_on_exit or (code == 0 and (cmd ~= plain or plain == vim.o.shell)) then
+            require("custom.terminal_manager.api").exited(t)
           else
             require("custom.terminal_manager.sidebar").render()
             require("custom.terminal_manager.winbar").update_all()
@@ -88,6 +109,10 @@ function M.show_in_win(t, win)
   if not utils.term_alive(t.buf) then
     spawn_in_win(t, win)
   end
+  -- After the shell has started, which turns the column off.
+  local cfg = require("custom.terminal_manager").config
+  utils.win_opt(win, "signcolumn", cfg.shell_integration and cfg.command_marks and "yes:1" or "no")
+  require("custom.terminal_manager.winbar").follow(win)
 
   require("custom.terminal_manager.sidebar").render()
   require("custom.terminal_manager.winbar").update_all()

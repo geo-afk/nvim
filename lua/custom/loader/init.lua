@@ -326,9 +326,16 @@ function M._wire_triggers(spec)
     vim.api.nvim_cmd(cmd_args, {})
   end
 
+  -- A key nobody described still says which tool it opens: "plugins.telescope"
+  -- becomes "Telescope".  Describe keys in the spec (`desc = `) instead.
+  local function fallback_desc()
+    local name = (mod:match("([^.]+)$") or mod):gsub("[_-]", " ")
+    return name:sub(1, 1):upper() .. name:sub(2)
+  end
+
   local function keymap_opts(key_spec)
     if type(key_spec) ~= "table" then
-      return { desc = "Load " .. mod, nowait = true }
+      return { desc = fallback_desc(), nowait = true }
     end
 
     local opts = {}
@@ -337,7 +344,7 @@ function M._wire_triggers(spec)
         opts[k] = v
       end
     end
-    opts.desc = opts.desc or ("Load " .. mod)
+    opts.desc = opts.desc or fallback_desc()
     if opts.nowait == nil then
       opts.nowait = true
     end

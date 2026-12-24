@@ -62,6 +62,14 @@ M.defaults = {
     },
   },
 
+  -- ── Commands ──────────────────────────────────────────────────────────────
+  -- Load a small script into PowerShell and bash that marks each prompt and
+  -- command. Everything below, and jumping between prompts, needs it.
+  shell_integration = true,
+  command_marks = true, -- ✓ / ✗ beside each command
+  notify_after = 10, -- seconds; say when a longer command ends out of sight. false: never
+  restore = true, -- bring back a project's terminals the next time
+
   -- ── Misc ──────────────────────────────────────────────────────────────────
   skip_patterns = { "fzf", "claude", "lazygit" },
 }
