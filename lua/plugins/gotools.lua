@@ -10,13 +10,22 @@ if not ok_gotools then
   return
 end
 
-gotools.setup()
+gotools.setup({
+  testing = {
+    go_test_args = { "-v", "-count=1", "-timeout=60s" },
+    -- gotools runs tests through neotest, and debugs them with nvim-dap.  The
+    -- first test command is the moment to load those: doing so with every Go
+    -- file costs 170 ms.
+    on_load = function(name)
+      require("custom.loader").load("plugins." .. name, { trigger = "gotools" })
+    end,
+  },
+})
 
--- gotools runs tests through neotest and looks for it first.  That is the
--- moment to load it: doing so with every Go file costs 170 ms.
+-- A gotools from before `testing.on_load` needs this instead.
 do
   local ok_testing, testing = pcall(require, "gotools.testing")
-  if ok_testing and testing.missing_plugins then
+  if ok_testing and testing.missing_plugins and not testing.adapter then
     local missing_plugins = testing.missing_plugins
     testing.missing_plugins = function()
       require("custom.loader").load("plugins.neotest", { trigger = "gotools" })

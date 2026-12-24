@@ -85,7 +85,7 @@ function M.text(info)
 end
 
 function M.setup()
-  vim.o.quickfixtextfunc = "v:lua.require'quickfix'.text"
+  vim.o.quickfixtextfunc = "v:lua.require'ported.quickfix'.text"
   -- `ftplugin/qf.vim` sets a statusline of its own on every list; without
   -- this the configuration's statusline, which names the list, never shows.
   vim.g.qf_disable_statusline = 1
@@ -94,7 +94,7 @@ function M.setup()
     { event = "FileType", desc = "Switch off the stock syntax in a list drawn in columns", opts = {
       pattern = "qf",
       callback = function(args)
-        if vim.o.quickfixtextfunc == "v:lua.require'quickfix'.text" then
+        if vim.o.quickfixtextfunc == "v:lua.require'ported.quickfix'.text" then
           vim.bo[args.buf].syntax = "OFF"
         end
       end,

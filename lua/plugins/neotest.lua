@@ -10,7 +10,8 @@ vim.pack.add({
   { src = "https://github.com/nvim-neotest/neotest" },
   { src = "https://github.com/nvim-neotest/nvim-nio" },
   { src = "https://github.com/nvim-lua/plenary.nvim" },
-  { src = "https://github.com/nvim-treesitter/nvim-treesitter" },
+  -- The same version as plugins/treesitter.lua, or loading this unpins it.
+  { src = "https://github.com/nvim-treesitter/nvim-treesitter", version = "main" },
   { src = "https://github.com/nvim-neotest/neotest-python" },
   { src = "https://github.com/nvim-neotest/neotest-jest" },
   { src = "https://github.com/rouge8/neotest-rust" },
@@ -59,6 +60,21 @@ local function adapter(module_name, options)
   return made
 end
 
+-- gotools owns the Go settings (see `testing` in plugins/gotools.lua): runner,
+-- arguments, build tags, race detector, testify.  Without it, or with a version
+-- that can't hand out the adapter, set up a plain one.
+local function go_adapter()
+  local gotools = safe.optional_require("gotools.testing")
+  if gotools and gotools.adapter then
+    return gotools.adapter()
+  end
+  return adapter("neotest-golang", {
+    runner = vim.fn.executable("gotestsum") == 1 and "gotestsum" or "go",
+    go_test_args = { "-v", "-count=1", "-timeout=60s" },
+    filter_dir_patterns = { "**/vendor", "**/testdata" },
+  })
+end
+
 local function root(markers)
   return function(directory)
     return vim.fs.root(directory, markers)
@@ -92,13 +108,7 @@ neotest.setup({
       args = { "--no-capture" },
       root = root({ "Cargo.toml" }),
     }),
-    -- The one gotools' :GoTest* commands drive.  What it would pass when it
-    -- registers the adapter itself is repeated here, because it keeps ours.
-    adapter("neotest-golang", {
-      runner = vim.fn.executable("gotestsum") == 1 and "gotestsum" or "go",
-      go_test_args = { "-v", "-count=1", "-timeout=60s" },
-      filter_dir_patterns = { "**/vendor", "**/testdata" },
-    }),
+    go_adapter(),
     adapter("neotest-dotnet", {
       dap = { justMyCode = false },
       root = root(function(name)
