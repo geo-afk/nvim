@@ -11,6 +11,13 @@ local M = {}
 ---@field buf integer
 ---@field path string normalized
 
+---The mark of a file with unsaved changes.
+---@return string
+function M.icon()
+  local c = require("custom.explorer.config").get()
+  return c.use_git_icons and c.unsaved_icon or "●"
+end
+
 ---@return ExplorerUnsaved[]
 function M.list()
   local norm = require("custom.explorer.tree").norm
@@ -185,7 +192,7 @@ function M.open(at)
     return {
       label = vim.fs.basename(file.path),
       detail = dir ~= "" and count .. "  " .. dir or count,
-      icon = "●",
+      icon = M.icon(),
       icon_group = "ExplorerUnsaved",
       file = file,
       change = change,

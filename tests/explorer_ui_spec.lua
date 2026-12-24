@@ -161,31 +161,32 @@ local function run()
     "configured and screen maximum widths should be respected"
   )
 
-  -- ── Filter prompt: bottom of the sidebar, only while searching ─────────
+  -- ── Search box: top of the sidebar, only while searching ─────────
   search.activate()
   assert_eq(vim.api.nvim_get_current_win(), S.search_win, "search should focus the prompt")
   local prompt_config = vim.api.nvim_win_get_config(S.search_win)
   assert_eq(prompt_config.relative, "win", "prompt should be anchored to the sidebar")
   assert_eq(prompt_config.win, S.win, "prompt should be anchored to the sidebar window")
-  -- The field is framed (config `search_border`), and row/col address a
-  -- float's CONTENT, so a boxed prompt is inset by one column and leaves a
-  -- row for the bottom border. Assert the invariant that holds for every
-  -- border style rather than the numbers of one of them: the prompt plus its
-  -- frame exactly covers the bottom of the sidebar, without spilling out.
+  -- The frame (config `search_border`) adds a column on each side.
   local explorer_layout = require("custom.explorer.layout")
   local sidebar_w = vim.api.nvim_win_get_width(S.win)
   local sidebar_h = vim.api.nvim_win_get_height(S.win)
-  local inset = prompt_config.col
-  assert_ok(inset == 0 or inset == 1, "prompt should be flush or inset by one frame column")
-  assert_eq(prompt_config.width + inset * 2, sidebar_w, "prompt plus its frame should span the sidebar")
-  assert_eq(
-    prompt_config.row + prompt_config.height + inset,
-    sidebar_h,
-    "prompt plus its frame should sit on the sidebar's bottom rows"
-  )
+  assert_eq(prompt_config.width + 2, sidebar_w, "prompt plus its frame should span the sidebar")
+  assert_eq(prompt_config.row, 0, "prompt should start at the sidebar's top")
+  assert_eq(prompt_config.col, 0, "and at its left edge")
   local footprint = explorer_layout.footprint()
   assert_ok(footprint >= prompt_config.height, "footprint should count the frame rows")
   assert_ok(footprint <= sidebar_h, "the prompt frame must fit inside the sidebar")
+  vim.cmd("redraw")
+  local function screen_row(lnum)
+    return vim.fn.screenpos(S.win, lnum, 1).row
+  end
+  local box_end = vim.api.nvim_win_get_position(S.win)[1] + 1 + footprint -- the winbar, then the box
+  assert_eq(screen_row(1), box_end + 1, "the first result is right below the box")
+  explorer_layout.make_room(2)
+  vim.cmd("redraw")
+  assert_eq(screen_row(2), box_end + 1, "also when the first is scrolled past")
+  explorer_layout.make_room(1)
   local has_placeholder = false
   for _, ns in pairs(vim.api.nvim_get_namespaces()) do
     for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(S.search_buf, ns, 0, -1, { details = true })) do

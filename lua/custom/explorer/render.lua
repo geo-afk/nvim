@@ -2,7 +2,7 @@
 --
 -- Buffer layout: S.items[i] is buffer line i.  Each row is
 --
---     ▍│ │  render.lua ▸ spec                +40 -8  M  ●
+--     ▍│ │  render.lua ▸ spec                +40 -8  M  󰣕
 --     │└┬┘└┬┘└──┬───┘                       └──── gutter.lua ────┘
 --     │ │  │    name, then the files folded under it (gutter.lua)
 --     │ │  icon + space

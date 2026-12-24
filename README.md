@@ -259,13 +259,12 @@ A custom file explorer with Git status, project pinning, and filesystem watching
   lock files under `package.json`, a component's template and styles under its `.ts`.
   One with unsaved or Git changes is marked there. Change the
   patterns in `file_nesting`, or set `file_nesting = { enabled = false }`.
-- `●` in the last column marks unsaved changes, on a closed folder too; the bar at the
+- `󰣕` in the last column marks unsaved changes, on a closed folder too; the bar at the
   top counts them. `:ExplorerUnsaved` shows them from any window. Marked files have `✓`.
-- The search prompt is a fixed, borderless header region managed by the explorer
-  layout. It shares the sidebar background and width, uses a quiet spacing row,
-  and never moves when tree or filtered-result rows scroll. The compact
-  header includes a real input placeholder, an idle `/ filter` hint, and
-  match-count feedback without changing the explorer width.
+- `/` opens a slim search box at the top of the sidebar, with the number of matching
+  files in its frame; results start right below it. The frame turns red when nothing
+  matches. `?` lists the keys. Set the frame with `search_border`, the icon with
+  `search_icon`.
 - Active files use a subtle persistent row surface plus an accented filename;
   cursor focus remains a separate state. Empty folders and empty searches render
   explicit non-selectable messages instead of a blank panel.

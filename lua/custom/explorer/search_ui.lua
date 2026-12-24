@@ -5,14 +5,14 @@
 -- The tree buffer holds only items: S.items[i] is buffer line i (row i-1).
 -- There is no reserved header; the root and any kept filter are
 -- shown in the winbar (win.lua).  While a search is being typed, a framed
--- prompt sits at the bottom of the sidebar (layout.lua owns the frame):
+-- box sits at the top of the sidebar (layout.lua owns the frame):
 --
---      ╭─ 󰍉 Search ─────────────────╮
---      │ ❯ wor▏               12/340│
---      ╰──── ⏎ keep · ^n/^p · esc ──╯
+--      ╭────────────────── 5 of 12 ─╮
+--      │ 󰍉 wor▏                     │
+--      ╰────────────────────────────╯
 --
--- The frame colour, caret and badge all report the same state: accent while
--- the query is empty, dimmed accent once it matches, danger when it matches
+-- The frame and icon report the same state as the count: accent while the
+-- query is empty, dimmed accent once it matches, danger when it matches
 -- nothing (M.state()).
 
 local S = require("custom.explorer.state")
@@ -23,9 +23,6 @@ local api = vim.api
 
 local M = {}
 
--- A caret, not a magnifier: the frame's title already says "Search", and a
--- prompt caret reads as somewhere to type (matches picker.lua's idiom).
-local PROMPT_CARET = "❯ "
 local PROMPT_NS = api.nvim_create_namespace("explorer_prompt")
 
 -- ── Row helpers (kept as functions so callers stay layout-agnostic) ──────
@@ -95,7 +92,7 @@ function M.ensure_buf()
 end
 
 function M.ensure_window()
-  return layout.open(M.state())
+  return layout.open(M.state(), M.count())
 end
 
 function M.close()
@@ -124,14 +121,17 @@ local function indexed_total()
   return ok_count and total or nil
 end
 
----"`matched`/`total`" when the total is known, so the badge says how much of
----the tree the query cut away rather than just how much is left.
-local function count_label(matched, total)
-  if matched == 0 then
-    return " 󰅖 no match "
+---How many files match, and out of how many when that is known.
+---@return string|nil nil with nothing typed
+function M.count()
+  if not (S.filter and S.filter ~= "") or not cfg.get().search_count then
+    return nil
   end
-  if total and total > matched then
-    return (" %d/%d "):format(matched, total)
+  local matched, total = M.match_count(), indexed_total()
+  if matched == 0 then
+    return " no match "
+  elseif total and total >= matched then
+    return (" %d of %d "):format(matched, total)
   end
   return (" %d %s "):format(matched, matched == 1 and "file" or "files")
 end
@@ -157,7 +157,7 @@ function M.paint()
   end
 
   local state = M.state()
-  layout.sync(state)
+  layout.sync(state, M.count())
   local buf = S.search_buf
   if not (buf and api.nvim_buf_is_valid(buf)) then
     return
@@ -165,10 +165,10 @@ function M.paint()
   api.nvim_buf_clear_namespace(buf, PROMPT_NS, 0, -1)
 
   local set = require("ui.render").set_extmark
-  -- Caret as inline virtual text: the query is the whole buffer line, so
+  -- Icon as inline virtual text: the query is the whole buffer line, so
   -- there is no prefix to protect from <BS> or cursor movement.
   pcall(set, buf, PROMPT_NS, 0, 0, {
-    virt_text = { { PROMPT_CARET, state == "empty" and "ExplorerSearchCountEmpty" or "ExplorerSearchIconActive" } },
+    virt_text = { { (cfg.get().search_icon or "/") .. " ", state == "empty" and "ExplorerSearchCountEmpty" or "ExplorerSearchIconActive" } },
     virt_text_pos = "inline",
     right_gravity = false,
     priority = 20,
@@ -180,19 +180,14 @@ function M.paint()
       virt_text_pos = "eol",
       priority = 25,
     })
-  elseif cfg.get().search_count then
-    local matched = M.match_count()
+  elseif not layout.framed() and M.count() then
     pcall(set, buf, PROMPT_NS, 0, 0, {
-      virt_text = {
-        {
-          count_label(matched, indexed_total()),
-          state == "empty" and "ExplorerSearchCountEmpty" or "ExplorerSearchCountActive",
-        },
-      },
+      virt_text = { { M.count(), state == "empty" and "ExplorerSearchCountEmpty" or "ExplorerSearchCountActive" } },
       virt_text_pos = "right_align",
       priority = 30,
     })
   end
+  layout.make_room()
 end
 
 return M

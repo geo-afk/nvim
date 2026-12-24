@@ -552,6 +552,19 @@ function M.help()
     end
   end
 
+  -- Keys of the search box, which has no room to show them.
+  local searching = "While searching"
+  order[#order + 1] = searching
+  by_section[searching] = {
+    { "<CR>", "Keep the filter, go to the result" },
+    { "<C-n> <C-p>", "Next / previous result (or the arrows)" },
+    { "<C-u>", "Clear what was typed" },
+    { "<Esc>", "Leave and clear" },
+  }
+  for _, row in ipairs(by_section[searching]) do
+    key_w = math.max(key_w, vim.fn.strdisplaywidth(row[1]))
+  end
+
   local lines, highlights = {}, {}
   for i, section in ipairs(order) do
     if i > 1 then

@@ -3,7 +3,7 @@
 -- The right-hand gutter: one right-aligned virtual-text extmark per row,
 -- composed in a fixed order so indicators never fight over space:
 --
---     render.lua                 +40 -8  M  ●
+--     render.lua                 +40 -8  M  󰣕
 --     ╰ name                     diag  stat git mark
 --
 --   diagnostics   highest severity below a folder (folders only, by choice:
@@ -13,8 +13,8 @@
 --   size / age    while sorting by size or modified
 --   clipboard     cut or copied, waiting to be pasted
 --   mark          ✓ when marked
---   unsaved       ● in the last column: a buffer has changes not written yet
---                 (a closed folder: how many, "2●")
+--   unsaved       󰣕 in the last column: a buffer has changes not written yet
+--                 (a closed folder: how many, "2󰣕")
 --
 -- After the name come the files folded under it, by what tells them apart:
 --
@@ -55,6 +55,10 @@ local function short_age(seconds)
   end
 end
 
+local function unsaved_icon()
+  return require("custom.explorer.unsaved").icon()
+end
+
 local function cells(chunks)
   local n = 0
   for _, chunk in ipairs(chunks) do
@@ -87,7 +91,7 @@ local function companions(item, room, unsaved, git_files, git)
 
   local chunks = { { "▸", "ExplorerNest" } }
   for i, c in ipairs(list) do
-    local text = " " .. (c.unsaved and "●" or "") .. c.label .. (c.git and git.glyph(c.git) or "")
+    local text = " " .. (c.unsaved and unsaved_icon() .. " " or "") .. c.label .. (c.git and git.glyph(c.git) or "")
     -- Room for this one and, unless it is the last, for " +3".
     if cells(chunks) + api.nvim_strwidth(text) + (i < #list and 3 or 0) > room then
       local left, hidden = #list - i + 1, false
@@ -187,9 +191,9 @@ function M.paint()
       for _, file in ipairs(waiting) do
         inside = inside + (within(file.path, path) and 1 or 0)
       end
-      dot = inside > 1 and inside .. "●" or inside == 1 and "●" or nil
+      dot = inside > 1 and inside .. unsaved_icon() or inside == 1 and unsaved_icon() or nil
     elseif unsaved[path] then
-      dot = "●"
+      dot = unsaved_icon()
     end
 
     if item._companions then
@@ -198,7 +202,7 @@ function M.paint()
       local room = width - api.nvim_strwidth(line) - cells(chunks) - (dot and 2 or 0) - 2
       local text, hides_unsaved = companions(item, room, unsaved, git_files, git)
       if hides_unsaved and not dot then
-        dot = "●"
+        dot = unsaved_icon()
       end
       pcall(set, buf, NS, row, 0, { virt_text = text, virt_text_pos = "eol", hl_mode = "combine", priority = 20 })
     end

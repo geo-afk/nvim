@@ -130,7 +130,6 @@ M.GROUPS = {
   "ExplorerSearchBorderEmpty",
   "ExplorerSearchTitle",
   "ExplorerSearchTitleEmpty",
-  "ExplorerSearchHint",
   "ExplorerSearchPlaceholder",
   "ExplorerSearchActiveText",
   "ExplorerSearchCount",
@@ -230,7 +229,6 @@ function M.apply()
   def("ExplorerSearchBorderEmpty", { fg = blend(err_fg, sidebar_bg, 0.75), bg = sidebar_bg })
   def("ExplorerSearchTitle", { fg = blend(accent, normal_fg, 0.85), bg = sidebar_bg, bold = true })
   def("ExplorerSearchTitleEmpty", { fg = err_fg, bg = sidebar_bg, bold = true })
-  def("ExplorerSearchHint", { fg = blend(dim_fg, sidebar_bg, 0.55), bg = sidebar_bg, italic = true })
   def("ExplorerSearchPlaceholder", { fg = blend(dim_fg, sidebar_bg, 0.45), italic = true })
   def("ExplorerSearchActiveText", { fg = str_fg, bold = true })
   def("ExplorerSearchCount", { fg = blend(accent, dim_fg, 0.6), italic = true })

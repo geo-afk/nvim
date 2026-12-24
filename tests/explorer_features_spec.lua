@@ -298,11 +298,11 @@ local function run()
   local buf = vim.fn.bufnr(app)
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "changed" })
   wait_for("a file with unsaved changes says so", function()
-    return gutter():find("●", 1, true) ~= nil
+    return gutter():find("󰣕", 1, true) ~= nil
   end)
   vim.bo[buf].modified = false
   wait_for("until it is saved", function()
-    return gutter():find("●", 1, true) == nil
+    return gutter():find("󰣕", 1, true) == nil
   end)
 
   -- Files folded under another are named after it, and speak up from there.
@@ -343,7 +343,7 @@ local function run()
   vim.fn.bufload(spec_buf)
   vim.api.nvim_buf_set_lines(spec_buf, 1, 2, false, { "TWO", "more" })
   wait_for("one with unsaved changes is marked there", function()
-    return row_text("list.component.ts"):find("●", 1, true) ~= nil
+    return row_text("list.component.ts"):find("󰣕", 1, true) ~= nil
   end)
 
   -- Seeing, saving and discarding what is not on the disk yet.

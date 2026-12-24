@@ -81,21 +81,11 @@ local function scroll_to_result_cursor()
 
   local first_item_line = search_ui.line_for_item(1)
   local target_line = search_ui.line_for_item(idx)
-  -- The prompt float overlays the bottom rows of the sidebar, and a framed
-  -- field covers three of them. Those rows cannot show results, so scrolling
-  -- has to treat them as missing or the selected match sits behind the field.
-  local overlay = S.search_active and require("custom.explorer.layout").footprint() or 0
-  local height = math.max(api.nvim_win_get_height(S.win) - overlay, 1)
-
-  api.nvim_win_call(S.win, function()
-    local view = vim.fn.winsaveview()
-    local topline = math.max(view.topline, first_item_line)
-    local next_topline = M._compute_result_topline(topline, height, first_item_line, #S.items, target_line)
-    if next_topline ~= topline then
-      view.topline = next_topline
-      vim.fn.winrestview(view)
-    end
-  end)
+  -- The box covers the top rows of the sidebar: scrolling counts from below it.
+  local layout = require("custom.explorer.layout")
+  local height = math.max(api.nvim_win_get_height(S.win) - layout.footprint(), 1)
+  local first = math.max(layout.first_visible(), first_item_line)
+  layout.make_room(M._compute_result_topline(first, height, first_item_line, #S.items, target_line))
 end
 
 -- ── Match / cursor painting ───────────────────────────────────────────────
@@ -366,6 +356,7 @@ function M.on_items_updated()
   render._paint_items_only()
   render.paint_header()
   paint_match_layer()
+  scroll_to_result_cursor()
 
   -- Restore cursor to input row
   local col = #ICON_PREFIX + #(S.filter or "")
