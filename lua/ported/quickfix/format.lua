@@ -45,25 +45,37 @@ local function body(entry)
   return text.printable(vim.trim(joined))
 end
 
---- `120:14`, or `120` for an entry with no column, or nothing for one with
---- no line.
+--- The line number, or nothing for an entry with none. Its column is where
+--- the entry goes, not something to read.
 local function position(entry)
   local lnum = tonumber(entry.lnum) or 0
-  if lnum <= 0 then return "" end
-  local col = tonumber(entry.col) or 0
-  return col > 0 and ("%d:%d"):format(lnum, col) or tostring(lnum)
+  return lnum > 0 and tostring(lnum) or ""
 end
 
 local function located(entry)
   return entry.valid ~= false and (entry.path or "") ~= ""
 end
 
+--- A path as its file's name and, less loud, its folder. The name is what a
+--- file is looked for by; the folder gives way when there is no room.
+--- @return string name
+--- @return string folder
 local function shown_path(entry, limit)
-  return format.short_path(entry.path, nil, limit)
+  local folder, name = entry.path:gsub("\\", "/"):match("^(.*)/([^/]+)$")
+  name = text.truncate(name or entry.path, limit)
+  local room = limit - text.width(name) - #GAP
+  if not folder or room < 6 then return name, "" end
+  return name, format.short_path(folder, nil, room)
+end
+
+local function path_width(entry, limit)
+  local name, folder = shown_path(entry, limit)
+  local icon = entry.icon and text.width(entry.icon) + 1 or 0
+  return icon + text.width(name) + (folder ~= "" and #GAP + text.width(folder) or 0)
 end
 
 --- The widths every line of one list shares, so they are columns.
---- @param items table[]  { path, lnum, col, text, type, valid }
+--- @param items table[]  { path, icon, icon_group, lnum, col, end_col, text, type, valid }
 --- @param opts table|nil  { path_max }
 --- @return table  { path, position, marks }
 function M.layout(items, opts)
@@ -71,7 +83,7 @@ function M.layout(items, opts)
   local layout = { path = 0, position = 0, marks = false, limit = limit }
   for _, entry in ipairs(items or {}) do
     if located(entry) then
-      layout.path = math.max(layout.path, text.width(shown_path(entry, limit)))
+      layout.path = math.max(layout.path, path_width(entry, limit))
     end
     layout.position = math.max(layout.position, #position(entry))
     layout.marks = layout.marks or severity_of(entry) ~= nil
@@ -79,11 +91,24 @@ function M.layout(items, opts)
   return layout
 end
 
+--- Where in an entry's shown text the match is: byte offsets, or nil when
+--- the entry does not say or its text is not the line it was found on.
+local function match_in(entry, shown)
+  local raw = tostring(entry.text or "")
+  local first, last = tonumber(entry.col) or 0, tonumber(entry.end_col) or 0
+  if last <= first or first < 1 or (entry.end_lnum or 0) > (entry.lnum or 0) then return nil end
+  if vim.trim(raw) ~= shown then return nil end
+  local cut = #raw:match("^%s*")
+  local start, stop = first - 1 - cut, last - 1 - cut
+  if start < 0 or stop > #shown then return nil end
+  return start, stop
+end
+
 --- One entry as a line, and the spans that colour it.
 ---
 --- `previous` is the entry above it: an entry in the same file as the one
---- above leaves the path column blank. Spans are byte ranges, `start`
---- zero-based and `stop` exclusive, the way extmarks take them.
+--- above has a line down from it in place of the path. Spans are byte ranges,
+--- `start` zero-based and `stop` exclusive, the way extmarks take them.
 --- @param entry table
 --- @param layout table  from `M.layout`
 --- @param previous table|nil
@@ -101,22 +126,37 @@ function M.line(entry, layout, previous)
   local repeated = here and previous ~= nil and located(previous) and previous.path == entry.path
 
   put(" ")
-  if here and not repeated then
-    local path = shown_path(entry, layout.limit)
-    put(path, "UiPath")
-    put((" "):rep(layout.path - text.width(path)))
+  if not here then
+    -- A tool's own words, between the places it names.
+    put(body(entry), "QuickfixOutput")
+    return table.concat(parts), spans
+  end
+  if repeated then
+    local guide = glyphs.tier and glyphs.tier() == "ascii" and "|" or "│"
+    put(guide, "QuickfixGuide")
+    put((" "):rep(layout.path - 1))
   else
-    put((" "):rep(layout.path))
+    local name, folder = shown_path(entry, layout.limit)
+    if entry.icon then
+      put(entry.icon, entry.icon_group)
+      put(" ")
+    end
+    put(name, "QuickfixFile")
+    if folder ~= "" then
+      put(GAP)
+      put(folder, "QuickfixFolder")
+    end
+    put((" "):rep(layout.path - path_width(entry, layout.limit)))
   end
   put(GAP)
 
-  local where = here and position(entry) or ""
+  local where = position(entry)
   put((" "):rep(layout.position - #where))
-  put(where, "UiMuted")
+  put(where, "QuickfixNumber")
   put(GAP)
 
   if layout.marks then
-    local severity = here and severity_of(entry)
+    local severity = severity_of(entry)
     if severity then
       put(glyphs.set("severity")[severity[1]] or "", severity[2])
       put(" ")
@@ -125,7 +165,10 @@ function M.line(entry, layout, previous)
     end
   end
 
-  put(body(entry))
+  local shown = body(entry)
+  local start, stop = match_in(entry, shown)
+  if start then spans[#spans + 1] = { start = at + start, stop = at + stop, group = "QuickfixMatch" } end
+  put(shown)
   return table.concat(parts), spans
 end
 

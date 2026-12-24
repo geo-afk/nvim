@@ -80,10 +80,43 @@ press("gg") press("<C-w>k")
 eq(lua("return listed()"), { "start.txt", "a.txt" }, "until they are gone to")
 eq(lua("return #vim.api.nvim_buf_get_extmarks(0, vim.api.nvim_create_namespace('quickfix_follow'), 0, -1, {})"), 0, "and the entry's mark is gone")
 
+-- ── The panel ───────────────────────────────────────────────────────────────
+do
+  local format = require("ported.quickfix.format")
+  local items = {
+    { path = "lua/custom/a.lua", icon = "I", icon_group = "X", lnum = 7, col = 5, end_lnum = 7, end_col = 8, text = "  a foo b" },
+    { path = "lua/custom/a.lua", lnum = 120, col = 1, text = "again" },
+    { path = "", valid = false, text = "a tool says" },
+    { path = "b.lua", lnum = 3, text = "x", type = "E" },
+  }
+  local layout = format.layout(items)
+  local function drawn(i)
+    local line, spans = format.line(items[i], layout, items[i - 1])
+    local out = {}
+    for _, span in ipairs(spans) do out[span.group] = line:sub(span.start + 1, span.stop) end
+    return line, out
+  end
+  local line, parts = drawn(1)
+  eq({ parts.X, parts.QuickfixFile, parts.QuickfixFolder, parts.QuickfixNumber, parts.QuickfixMatch }, { "I", "a.lua", "lua/custom", "7", "foo" }, "a row's parts, and what was found")
+  local second, more = drawn(2)
+  eq({ more.QuickfixFile, more.QuickfixGuide }, { nil, "│" }, "the same file again is a line down from it")
+  eq(vim.fn.strdisplaywidth(second:sub(1, second:find("again") - 1)), vim.fn.strdisplaywidth(line:sub(1, line:find("a foo") - 1)), "with the text in one column")
+  eq((drawn(3)), " a tool says", "a line that is no place is only its words")
+
+  local bar = lua("return vim.api.nvim_eval_statusline(vim.wo[vim.fn.getqflist({ winid = 0 }).winid].winbar, { winid = vim.fn.getqflist({ winid = 0 }).winid, use_winbar = true }).str")
+  assert(bar:find("test", 1, true) and bar:find(" of 36", 1, true) and bar:find("files", 1, true) and bar:find("open", 1, true), "the title says what and where: " .. bar)
+  assert(lua("return vim.api.nvim_win_get_height(vim.fn.getqflist({ winid = 0 }).winid)") <= 13, "and the list takes no more room than it needs")
+end
+
 -- Off, a location list, and <CR>.
 press(":QuickfixFollow<CR>") press("<C-w>j") press("j")
 eq(lua("return where()")[2], 50, "it can be turned off")
-press(":QuickfixFollow<CR>") press("<CR>")
+press(":QuickfixFollow<CR>") press("o")
+eq(lua("return { vim.api.nvim_get_current_win() == editor, vim.fn.getqflist({ winid = 0 }).winid ~= 0 }"), { true, true }, "o goes to the entry and keeps the list")
+press("<C-w>j") press("j") press("<CR>")
+eq(lua("return { vim.bo.buftype, vim.fn.getqflist({ winid = 0 }).winid ~= 0 }"), { "quickfix", true }, "<CR> on a line that is no place does nothing")
+press("k") press("<CR>")
+eq(lua("return vim.fn.getqflist({ winid = 0 }).winid"), 0, "<CR> puts the list away")
 eq({ lua("return where()"), lua("return vim.api.nvim_get_current_win() == editor") }, { { "a.txt", 120, 2 }, true }, "<CR> goes to the entry as before")
 lua([[
   vim.cmd("cclose | vsplit | wincmd p")

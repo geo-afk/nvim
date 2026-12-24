@@ -385,8 +385,11 @@ those with one, and the Changes tab lists what each brings, breaking changes fir
 - `<leader>ip` Markdown preview (Glow)
 
 ### Quickfix
-- Moving through a quickfix or location list shows each entry in the editor; `<CR>` goes
-  there. `:QuickfixFollow` turns this off and on.
+- Moving through a quickfix or location list shows each entry in the editor.
+  `:QuickfixFollow` turns this off and on.
+- `<CR>` goes to the entry and closes the list; `o` goes there and keeps it; `q` closes
+  it. `:copen` brings it back, and `:cnext` / `:cprev` work without it.
+- Colours are the `Quickfix…` groups in `lua/ported/quickfix/panel.lua`.
 
 ### LSP & Diagnostics
 - `gd` / `gD` definition / declaration

@@ -3,8 +3,7 @@
 --- The boundary for `quickfix/format.lua`: it is the `'quickfixtextfunc'`,
 --- which the editor calls with a range of a list's entries whenever it draws
 --- them, and it colours what it returned once the editor has put it in the
---- list's buffer. Jumping is untouched — `<CR>` reads the entry the cursor's
---- line *is*, not the text drawn on it.
+--- list's buffer. `panel.lua` has the window around it and what `<CR>` does.
 ---
 --- The editor's own drawing is `path|lnum col c| text`, and its syntax file
 --- colours everything up to the first `|` as a file name. With no `|` on a
@@ -32,12 +31,22 @@ end
 
 --- An entry as `format` takes it: the buffer turned into a path the reader
 --- recognises, relative to the working directory where it can be.
-local function resolved(raw)
+local function resolved(raw, icons)
   local name = (raw.bufnr or 0) > 0 and vim.api.nvim_buf_get_name(raw.bufnr) or (raw.filename or "")
+  if name ~= "" and not icons[name] then
+    local ok, mini = pcall(require, "mini.icons")
+    local icon, group
+    if ok and mini.get then icon, group = mini.get("file", name) end
+    icons[name] = { icon, group }
+  end
   return {
+    icon = name ~= "" and icons[name][1] or nil,
+    icon_group = name ~= "" and icons[name][2] or nil,
     path = name ~= "" and vim.fn.fnamemodify(name, ":~:.") or "",
     lnum = raw.lnum,
     col = raw.col,
+    end_lnum = raw.end_lnum,
+    end_col = raw.end_col,
     text = raw.text,
     type = raw.type,
     valid = raw.valid == 1,
@@ -67,7 +76,8 @@ end
 --- @return string[]
 function M.text(info)
   local got = list(info, { items = 1, qfbufnr = 1 })
-  local items = vim.tbl_map(resolved, got.items or {})
+  local icons = {}
+  local items = vim.tbl_map(function(raw) return resolved(raw, icons) end, got.items or {})
   local layout = format.layout(items)
 
   local lines, spans = {}, {}
@@ -100,6 +110,7 @@ function M.setup()
       end,
     } },
   })
+  require("ported.quickfix.panel").setup()
   require("ported.quickfix.follow").setup()
 end
 

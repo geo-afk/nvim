@@ -106,7 +106,7 @@ function M.show(window)
       vim.cmd("normal! zvzz")
     end)
     -- The cursor is in the list: say where the entry is.
-    api.nvim_buf_set_extmark(buffer, NAMESPACE, lnum - 1, 0, { line_hl_group = "QuickFixLine", priority = 50 })
+    api.nvim_buf_set_extmark(buffer, NAMESPACE, lnum - 1, 0, { line_hl_group = "QuickfixTarget", number_hl_group = "QuickfixMatch", priority = 50 })
     marked = buffer
   end
 
