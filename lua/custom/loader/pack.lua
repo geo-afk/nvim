@@ -241,14 +241,20 @@ local function write_pack(entries)
   local hjson = vim.json.encode(header)
   local path = pack_path()
   vim.fn.mkdir(vim.fs.dirname(path), "p")
-  local tmp = path .. ".tmp"
+  -- One per process: two Neovims that write the same file at once leave mixed
+  -- bytecode behind, and LuaJIT crashes on it at every start from then on.
+  local tmp = ("%s.%d.tmp"):format(path, uv.os_getpid())
   local f = io.open(tmp, "wb")
   if not f then
     return false
   end
   f:write(binary_key(), "\n", tostring(#hjson), "\n", hjson, table.concat(parts))
   f:close()
-  return uv.fs_rename(tmp, path) ~= nil
+  if not uv.fs_rename(tmp, path) then
+    uv.fs_unlink(tmp)
+    return false
+  end
+  return true
 end
 
 local function drop()

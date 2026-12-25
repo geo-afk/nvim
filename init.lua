@@ -86,6 +86,14 @@ loader.register({
   { mod = "plugins", priority = "critical", deps = { "config.options" } },
   { mod = "config.keymaps", priority = "critical", deps = { "config.options" } },
   { mod = "config.autocmds", priority = "critical", deps = { "config.options" } },
+  {
+    -- Before the first file is read: very large ones ask first.
+    mod = "custom.bigfile",
+    priority = "critical",
+    config = function(bigfile)
+      bigfile.setup()
+    end,
+  },
   { mod = "ui.messages", priority = "critical", deps = { "plugins.colorscheme" } },
   {
     mod = "ui.statusline",

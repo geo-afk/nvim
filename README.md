@@ -218,6 +218,15 @@ Full-featured debugging via **[mfussenegger/nvim-dap](https://github.com/mfussen
 
 ## Custom Modules
 
+### `custom.bigfile`
+Keeps large files from freezing Neovim. The limits are at the top of
+`lua/custom/bigfile.lua`.
+- **50 MB and up**: the file is not read. The buffer shows its size and offers
+  `o` open, `p` look at the first 10,000 lines (read only), `q` close.
+- **4 MB and up, or minified** (over 256 KB, lines of 1000+ bytes on average):
+  opened in light mode, without Treesitter, language servers or linting.
+- `:BigFileFull` turns those on for the current file.
+
 ### `custom.lightbulb`
 
 A high-performance, lightweight LSP code-action indicator inspired by VSCode's lightbulb.
