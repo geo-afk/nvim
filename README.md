@@ -320,8 +320,8 @@ The statusline has two styles: `style` in `lua/ui/statusline/config.lua`, or
 - `live`: the mode and git on the left, problems and the position on the right. The
   middle says which function or Markdown section the cursor is in. While you select,
   stand on a search match, record a macro or debug, it says that instead.
-  `progress` in the same file draws how far into the file you are as a `bar`, a thin
-  `line` or the `percent` alone.
+  `progress` in the same file draws how far into the file you are as an
+  upright `gauge`, a `bar`, a thin `line` or the `percent` alone.
 - A language server that is not installed or has crashed is named on the right;
   `:LspProblems`, or a click on it, says why and what to do.
 - `classic`: the file with its size, lines and encoding, and the working directory.

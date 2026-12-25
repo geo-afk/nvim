@@ -9,10 +9,11 @@ M.defaults = {
   -- "classic"  the file with its size, lines and encoding; made of `sections`
   style = "live",
   -- How far into the file, in the live style:
+  --   "gauge"    a small upright one that fills from the bottom, in eighths
   --   "bar"      a bar that fills by an eighth of a cell at a time
   --   "line"     a thin line, heavy for what is behind
   --   "percent"  the number alone
-  progress = "bar",
+  progress = "gauge",
   global = true,
   transparent = true,
   -- separators = {

@@ -272,6 +272,7 @@ local function middle(win, buf, panel, now, room)
 end
 
 local BAR = 8 -- cells
+local GAUGE = 2 -- cells across: one is too thin to read at a glance
 
 --- How far into the file the cursor is. As wide on every line, so that
 --- nothing beside it moves.
@@ -285,7 +286,13 @@ local function progress(into, line, lines, room)
   elseif line == lines then
     label = "End"
   end
-  if room > 1 and config.options.progress == "bar" then
+  if room > 1 and config.options.progress == "gauge" then
+    -- Something from the second line on, and full only on the last.
+    local eighths = share >= 1 and 8 or math.min(7, math.ceil(share * 8))
+    local level = glyphs.ramp()[eighths] or " "
+    into.add("StatusLineProgressBar", level:rep(GAUGE))
+    into.add("StatusLine", " ")
+  elseif room > 1 and config.options.progress == "bar" then
     local done, edge, todo = meter.parts(share, BAR, { style = "block" })
     if glyphs.tier() ~= "ascii" then
       todo = (" "):rep(api.nvim_strwidth(todo)) -- the track is its background

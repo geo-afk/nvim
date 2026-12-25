@@ -458,7 +458,7 @@ do
   vim.o.lines = 8
   vim.cmd("resize 5 | redraw")
   local options = require("ui.statusline.config").options
-  for _, style in ipairs({ "bar", "line", "percent" }) do
+  for _, style in ipairs({ "gauge", "bar", "line", "percent" }) do
     options.progress = style
     local widths = {}
     for _, step in ipairs({ { 1, "Top" }, { 6, "50%" }, { 11, "End" } }) do
@@ -470,12 +470,19 @@ do
     end
     assert_ok(widths[1] == widths[2] and widths[2] == widths[3], style .. " moves: " .. vim.inspect(widths))
   end
+  options.progress = "gauge"
+  for _, step in ipairs({ { 2, "▁▁" }, { 6, "▄▄ 50%" }, { 10, "▇▇" }, { 11, "██ End" } }) do
+    at(step[1])
+    vim.cmd("redraw")
+    has(step[2], "the gauge on line " .. step[1])
+  end
   options.progress = "bar"
   at(6)
   has("████     50%", "half a bar")
   vim.o.lines, vim.o.cmdheight = 40, 1
   vim.cmd("wincmd _ | normal! gg")
   has("All", "nothing to scroll")
+  options.progress = "gauge"
 
   -- Servers: one not installed, one that ends at once, one not wanted here.
   do
