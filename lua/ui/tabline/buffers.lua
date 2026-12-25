@@ -12,23 +12,17 @@ local state = {
   cached_bufs = nil,   ---@type integer[]|nil cached listed buffer sequence
   version = 1,         ---@type integer incremented on list changes
   cached_version = 0,  ---@type integer synced version
+  pinned = {},         ---@type table<integer, boolean>
+  last = nil,          ---@type integer|nil the listed buffer last worked in
+  last_in = {},        ---@type table<string, integer> the same, by project
+  grouped = false,     ---@type boolean whether the files of a project stand together
+  groups = {},         ---@type TablineGroup[] the projects on the bar, when grouped
 }
 
 -- ─── helpers ──────────────────────────────────────────────────────────────
 
 local function normalize_path(path)
-  return (path or ""):gsub("\\", "/")
-end
-
-local function truncate_display(str, max_len)
-  if not max_len or max_len <= 0 then
-    return str
-  end
-  local chars = vim.fn.strchars(str)
-  if chars <= max_len then
-    return str
-  end
-  return vim.fn.strcharpart(str, 0, max_len - 1) .. "…"
+  return vim.fs.normalize(path or "", { expand_env = false })
 end
 
 local function is_listed(b)
@@ -37,6 +31,30 @@ end
 
 local function is_valid_listed(b)
   return vim.api.nvim_buf_is_valid(b) and is_listed(b)
+end
+
+---@class TablineGroup
+---@field project ui.Project  its root is "" for what is in no project
+---@field bufs integer[]
+
+--- The project a buffer stands under. Terminals and unnamed buffers have none:
+--- the path of a terminal is an address.
+---@return ui.Project
+local function project_of(b)
+  if vim.bo[b].buftype == "terminal" or vim.api.nvim_buf_get_name(b) == "" then
+    return require("ui.project").of(-1)
+  end
+  return require("ui.project").of(b)
+end
+
+local function same_project(a, b)
+  return project_of(a).root == project_of(b).root
+end
+
+--- Whether two buffers can change places: neither leaves its project or the pins.
+local function same_part(a, b)
+  return M.is_pinned(a) == M.is_pinned(b)
+    and (not state.grouped or same_project(a, b))
 end
 
 -- ─── core ─────────────────────────────────────────────────────────────────
@@ -81,6 +99,35 @@ function M.sync()
     end
   end
 
+  for b in pairs(state.pinned) do
+    if not live_set[b] then
+      state.pinned[b] = nil
+    end
+  end
+
+  -- The projects in the order they were opened, or everything as one.
+  local groups, by_root = {}, {}
+  for _, b in ipairs(new_order) do
+    local project = state.grouped and project_of(b) or nil
+    local root = project and project.root or ""
+    if not by_root[root] then
+      by_root[root] = { project = project, pinned = {}, rest = {} }
+      groups[#groups + 1] = by_root[root]
+    end
+    local group = by_root[root]
+    local part = state.pinned[b] and group.pinned or group.rest
+    part[#part + 1] = b
+  end
+  -- Pinned ones first, each part in its own order.
+  new_order, state.groups = {}, {}
+  for _, group in ipairs(groups) do
+    local bufs = vim.list_extend(group.pinned, group.rest)
+    vim.list_extend(new_order, bufs)
+    if state.grouped then
+      table.insert(state.groups, { project = group.project, bufs = bufs })
+    end
+  end
+
   state.order = new_order
   state.cached_bufs = new_order
   state.cached_version = state.version
@@ -106,6 +153,93 @@ function M.get_index(bufnr)
     end
   end
   return nil
+end
+
+--- The buffer the bar shows as active: the current one, or, from a panel that
+--- is not on the bar (the explorer, the terminal), the one last worked in.
+---@return integer|nil
+function M.active()
+  local current = vim.api.nvim_get_current_buf()
+  if is_listed(current) then
+    state.last = current
+    if state.grouped then
+      state.last_in[project_of(current).root] = current
+    end
+  end
+  return state.last and is_valid_listed(state.last) and state.last or nil
+end
+
+-- ─── projects ─────────────────────────────────────────────────────────────
+
+--- Whether the files of a project stand together on the bar.
+---@param grouped boolean
+function M.set_grouped(grouped)
+  state.grouped = grouped
+  M.invalidate_cache()
+end
+
+--- The projects on the bar, in order; none unless grouped.
+---@return TablineGroup[]
+function M.groups()
+  M.sync()
+  return state.groups
+end
+
+--- The file of a project last worked in, else its first.
+---@param group TablineGroup
+---@return integer
+function M.last_in(group)
+  local last = state.last_in[group.project.root]
+  return vim.list_contains(group.bufs, last) and last or group.bufs[1]
+end
+
+-- ─── pins ─────────────────────────────────────────────────────────────────
+
+---@param bufnr integer
+---@return boolean
+function M.is_pinned(bufnr)
+  return state.pinned[bufnr] == true
+end
+
+---@param bufnr integer
+---@return boolean|nil pinned nil when it is not on the bar
+function M.toggle_pin(bufnr)
+  if not M.get_index(bufnr) then
+    return nil
+  end
+  state.pinned[bufnr] = not state.pinned[bufnr] or nil
+  M.invalidate_cache()
+  return M.is_pinned(bufnr)
+end
+
+--- The bar as a session keeps it: files, in order, and which are pinned.
+---@return { order: string[], pinned: string[] }
+function M.snapshot()
+  local order, pinned = {}, {}
+  for _, b in ipairs(M.sync()) do
+    local name = vim.api.nvim_buf_get_name(b)
+    if name ~= "" and vim.bo[b].buftype == "" then
+      name = normalize_path(name)
+      order[#order + 1] = name
+      if state.pinned[b] then
+        pinned[#pinned + 1] = name
+      end
+    end
+  end
+  return { order = order, pinned = pinned }
+end
+
+---@param saved { order: string[]|nil, pinned: string[]|nil }
+function M.restore(saved)
+  local is_pinned = {}
+  for _, path in ipairs(saved.pinned or {}) do
+    is_pinned[normalize_path(path)] = true
+  end
+  for _, b in ipairs(M.sync()) do
+    state.pinned[b] = is_pinned[normalize_path(vim.api.nvim_buf_get_name(b))]
+  end
+  M.invalidate_cache()
+  M.restore_order(saved.order or {})
 end
 
 -- ─── reorder ──────────────────────────────────────────────────────────────
@@ -159,7 +293,7 @@ end
 function M.move_left(bufnr)
   local bufs = M.sync()
   local idx = M.get_index(bufnr)
-  if idx and idx > 1 then
+  if idx and idx > 1 and same_part(bufnr, bufs[idx - 1]) then
     bufs[idx], bufs[idx - 1] = bufs[idx - 1], bufs[idx]
     state.order = bufs
     state.cached_bufs = bufs
@@ -172,7 +306,7 @@ end
 function M.move_right(bufnr)
   local bufs = M.sync()
   local idx = M.get_index(bufnr)
-  if idx and idx < #bufs then
+  if idx and idx < #bufs and same_part(bufnr, bufs[idx + 1]) then
     bufs[idx], bufs[idx + 1] = bufs[idx + 1], bufs[idx]
     state.order = bufs
     state.cached_bufs = bufs
@@ -206,7 +340,13 @@ local function pick_focus_target(bufnr, bufs, focus)
     -- fall through to "left"
   end
 
-  -- Default / "left"
+  -- Default / "left", but not out of a project that has more to show.
+  if idx > 1 and state.grouped and not same_project(bufnr, bufs[idx - 1]) then
+    local right = bufs[idx + 1]
+    if right and same_project(bufnr, right) then
+      return right
+    end
+  end
   if idx > 1 then
     return bufs[idx - 1]
   end
@@ -273,166 +413,68 @@ end
 
 -- ─── display names ────────────────────────────────────────────────────────
 
---- Return the raw display path/label for a buffer (before deduplication).
----@param b integer
----@return string raw_label, boolean is_special
-local function raw_label(b)
-  local bt = vim.bo[b].buftype
-  local name = vim.api.nvim_buf_get_name(b)
+---@class TablineLabel
+---@field name string
+---@field dir string|nil  the folders that tell it from another of its name
 
-  if bt == "terminal" then
-    local term_title = vim.b[b].term_title or ""
-    if term_title ~= "" then
-      return term_title:match("^%d+: (.+)$") or term_title, true
-    end
-    return "terminal", true
-  elseif name == "" then
-    return "[No Name]", true
-  else
-    return normalize_path(name), false
-  end
+---@param b integer
+---@return TablineLabel
+function M.terminal_label(b)
+  local title = vim.b[b].term_title or ""
+  title = title:match("^%d+: (.+)$") or title
+  -- Until the shell names itself the title is the whole term:// address.
+  title = title:match("^term://.*[/\\:]([^/\\:]+)$") or title
+  return { name = title ~= "" and title or "terminal" }
 end
 
---- Compute unique, short display names for a list of buffers.
----@param bufs    integer[]
----@param max_len integer   0 = no limit
----@return table<integer, string>
-function M.get_display_names(bufs, max_len)
-  if #bufs == 0 then
-    return {}
-  end
+--- The last `depth` folders of a file, "" when it has none.
+local function folders(path, depth)
+  local parts = vim.split(path, "/", { plain = true, trimempty = true })
+  return table.concat(parts, "/", math.max(1, #parts - depth), #parts - 1)
+end
 
-  local raw = {}
-  local special = {}
+--- A name for each buffer: its file's, with as many folders as it takes to
+--- tell it from the others of that name.
+---@param bufs integer[]
+---@return table<integer, TablineLabel>
+function M.get_display_names(bufs)
+  local names, by_tail = {}, {}
   for _, b in ipairs(bufs) do
-    raw[b], special[b] = raw_label(b)
-  end
-
-  -- Group non-special buffers by their tail (filename)
-  local tail_to_bufs = {}
-  for _, b in ipairs(bufs) do
-    if not special[b] then
-      local tail = vim.fn.fnamemodify(raw[b], ":t")
-      if tail == "" then
-        tail = raw[b]
-      end
-      tail_to_bufs[tail] = tail_to_bufs[tail] or {}
-      tail_to_bufs[tail][#tail_to_bufs[tail] + 1] = b
-    end
-  end
-
-  local names = {}
-
-  -- Special buffers get their raw label directly
-  for _, b in ipairs(bufs) do
-    if special[b] then
-      names[b] = raw[b]
-    end
-  end
-
-  -- For each group of same-tailed buffers, extend path until unique
-  for _, conflict_bufs in pairs(tail_to_bufs) do
-    if #conflict_bufs == 1 then
-      local b = conflict_bufs[1]
-      names[b] = vim.fn.fnamemodify(raw[b], ":t")
+    local path = vim.api.nvim_buf_get_name(b)
+    if vim.bo[b].buftype == "terminal" then
+      names[b] = M.terminal_label(b)
+    elseif path == "" then
+      names[b] = { name = "[No Name]" }
     else
-      local displays = {}
-      for _, b in ipairs(conflict_bufs) do
-        local parts = {}
-        for seg in (normalize_path(raw[b]) .. "/"):gmatch("([^/]+)/") do
-          parts[#parts + 1] = seg
-        end
-        displays[b] = { parts = parts, depth = 1 }
-      end
-
-      for _ = 1, 8 do
-        local cur = {}
-        for _, b in ipairs(conflict_bufs) do
-          local d = displays[b]
-          local n = #d.parts
-          local depth = math.min(d.depth, n)
-          local seg = {}
-          for k = n - depth + 1, n do
-            seg[#seg + 1] = d.parts[k]
-          end
-          cur[b] = table.concat(seg, "/")
-        end
-
-        local seen = {}
-        local all_unique = true
-        for _, b in ipairs(conflict_bufs) do
-          if seen[cur[b]] then
-            all_unique = false
-            break
-          end
-          seen[cur[b]] = true
-        end
-
-        if all_unique then
-          for _, b in ipairs(conflict_bufs) do
-            names[b] = cur[b]
-          end
-          break
-        end
-
-        local still = {}
-        for s, _ in pairs(seen) do
-          local cnt = 0
-          for _, b in ipairs(conflict_bufs) do
-            if cur[b] == s then
-              cnt = cnt + 1
-            end
-          end
-          if cnt > 1 then
-            for _, b in ipairs(conflict_bufs) do
-              if cur[b] == s then
-                still[b] = true
-              end
-            end
-          end
-        end
-
-        local extended = false
-        for _, b in ipairs(conflict_bufs) do
-          if still[b] then
-            local d = displays[b]
-            if d.depth < #d.parts then
-              d.depth = d.depth + 1
-              extended = true
-            end
-          end
-        end
-
-        if not extended then
-          for _, b in ipairs(conflict_bufs) do
-            if not names[b] then
-              names[b] = cur[b]
-            end
-          end
-          break
-        end
-      end
-
-      for _, b in ipairs(conflict_bufs) do
-        if not names[b] then
-          names[b] = vim.fn.fnamemodify(raw[b], ":t")
-        end
-      end
+      path = normalize_path(path)
+      local tail = vim.fs.basename(path)
+      tail = tail ~= "" and tail or path
+      names[b] = { name = tail }
+      by_tail[tail] = by_tail[tail] or {}
+      table.insert(by_tail[tail], { buf = b, path = path })
     end
   end
 
-  for _, b in ipairs(bufs) do
-    if not names[b] then
-      names[b] = raw[b]
+  for _, same in pairs(by_tail) do
+    local open, depth = #same > 1 and same or {}, 1
+    -- Eight folders up is as far as a label can go and still be one.
+    while #open > 0 and depth <= 8 do
+      local by_dir = {}
+      for _, entry in ipairs(open) do
+        local dir = folders(entry.path, depth)
+        names[entry.buf].dir = dir ~= "" and dir or nil
+        by_dir[dir] = by_dir[dir] or {}
+        table.insert(by_dir[dir], entry)
+      end
+      open = {}
+      for _, entries in pairs(by_dir) do
+        if #entries > 1 then
+          vim.list_extend(open, entries)
+        end
+      end
+      depth = depth + 1
     end
   end
-
-  if max_len and max_len > 0 then
-    for _, b in ipairs(bufs) do
-      names[b] = truncate_display(names[b], max_len)
-    end
-  end
-
   return names
 end
 

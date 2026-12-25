@@ -38,6 +38,14 @@ auto_session.setup({
     -- previewer = false,
   },
 
+  -- The order of the tabs and which are pinned: a session keeps only the files.
+  save_extra_data = function()
+    return require("ui.tabline").save_session()
+  end,
+  restore_extra_data = function(_, data)
+    require("ui.tabline").restore_session(data)
+  end,
+
   pre_save_cmds = {
     wipe_session_transient_buffers,
   },

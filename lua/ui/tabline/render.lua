@@ -1,349 +1,297 @@
 -- tabline/render.lua
--- High-performance visual renderer that implements slanted tabs,
--- project-accented underlines, mini.icons, buffer numbers, lock indicators,
--- precomputed zero-allocation string caches, and automatic responsive collapse.
+-- Draws the bar: the explorer's title over the explorer, the pinned tabs, as
+-- many of the others as fit around the active one, and on the right what is
+-- stashed and the tab pages.
+--
+-- Everything is measured in cells. Tabs are built outwards from the active
+-- one until the row is full, so the cost depends on the width of the screen
+-- and not on how many buffers there are.
+--
+-- The styles that keep the active file in the middle are in stage.lua.
 
 local M = {}
 
-local buffers_mod = nil
-local projects_mod = nil
-local highlights_mod = nil
+local api = vim.api
+local buffers = require("ui.tabline.buffers")
+local highlights = require("ui.tabline.highlights")
+local parts = require("ui.tabline.parts")
+local stage = require("ui.tabline.stage")
+local glyphs = require("ui.glyphs")
+local text = require("ui.text")
 
-local _config = nil
+local _config = nil ---@type TablineConfig|nil
 
--- Delimiter characters for slanted active tab
-local SLANT_LEFT = ""  -- U+E0BE (solid left triangle)
-local SLANT_RIGHT = "" -- U+E0BC (solid right triangle)
+--- The longest name when the row is short of room.
+local TIGHT_NAME = 16
 
--- ─── JIT Precomputed Click Directives ──────────────────────────────────────
-local click_cache = {}
-local close_cache = {}
+-- Names change only with the list, and the list is a new table when it does.
+local names, names_for = {}, nil
 
-local function get_click_str(b)
-  local s = click_cache[b]
-  if not s then
-    s = "%" .. b .. "@v:lua.TablineHandleClick@"
-    click_cache[b] = s
-  end
-  return s
-end
-
-local function get_close_str(b)
-  local s = close_cache[b]
-  if not s then
-    s = "%" .. b .. "@v:lua.TablineHandleClose@"
-    close_cache[b] = s
-  end
-  return s
-end
-
--- ─── Dynamic Icon highlight cache ──────────────────────────────────────────
-local active_icon_hl_cache = {}
-
-local function get_active_icon_highlight(proj_color, icon_hl)
-  local key = proj_color:gsub("#", "") .. "_" .. icon_hl
-  local hl_name = "TabLineActiveIcon_" .. key
-  if active_icon_hl_cache[key] then
-    return hl_name
-  end
-
-  vim.api.nvim_set_hl(0, hl_name, {
-    bg = proj_color,
-    fg = "#11111b",
-    bold = true,
-  })
-
-  active_icon_hl_cache[key] = true
-  return hl_name
-end
-
--- ─── Responsive Filename Compressor ──────────────────────────────────────
-local function shrink_name(name)
-  local tail = vim.fn.fnamemodify(name, ":t")
-  local ext = vim.fn.fnamemodify(name, ":e")
-  if ext ~= "" then
-    local base = vim.fn.fnamemodify(name, ":t:r")
-    return base:sub(1, 1) .. "." .. ext
-  else
-    return tail:sub(1, 1)
-  end
-end
-
--- ─── Display Name Cache ───────────────────────────────────────────────────
-local name_cache = {
-  fingerprint = nil,
-  names = {},
-}
-
-local function is_valid_buf(bufnr)
-  return type(bufnr) == "number" and vim.api.nvim_buf_is_valid(bufnr)
-end
-
-local function fingerprint(bufs)
-  local t = {}
-  for _, b in ipairs(bufs) do
-    if is_valid_buf(b) then
-      t[#t + 1] = b .. ":" .. vim.api.nvim_buf_get_name(b)
-    end
-  end
-  return table.concat(t, "|")
-end
-
-function M.invalidate_name_cache()
-  name_cache.fingerprint = nil
-end
-
-local function get_names(bufs, max_len)
-  local valid_bufs = {}
-  for _, b in ipairs(bufs) do
-    if is_valid_buf(b) then
-      valid_bufs[#valid_bufs + 1] = b
-    end
-  end
-
-  local fp = fingerprint(valid_bufs)
-  if name_cache.fingerprint == fp then
-    return name_cache.names
-  end
-
-  local names = {}
-  if buffers_mod then
-    names = buffers_mod.get_display_names(valid_bufs, max_len)
-  end
-  name_cache.fingerprint = fp
-  name_cache.names = names
-  return names
-end
-
--- ─── Visibility Window ────────────────────────────────────────────────────
-local function compute_window(n_bufs, cur_idx, max_shown)
-  if max_shown <= 0 or n_bufs <= max_shown then
-    return 1, n_bufs, false, false
-  end
-  local half = math.floor(max_shown / 2)
-  local start = math.max(1, cur_idx - half)
-  local stop = start + max_shown - 1
-  if stop > n_bufs then
-    stop = n_bufs
-    start = math.max(1, stop - max_shown + 1)
-  end
-  return start, stop, (start > 1), (stop < n_bufs)
-end
-
--- ─── setup ────────────────────────────────────────────────────────────────
 function M.setup(config)
   _config = config
-  buffers_mod = require("ui.tabline.buffers")
-  projects_mod = require("ui.project")
-  highlights_mod = require("ui.tabline.highlights")
+  names_for = nil
+end
 
-  name_cache.fingerprint = nil
-  name_cache.names = {}
-  active_icon_hl_cache = {}
+--- One buffer's tab.
+---@param buf integer
+---@param is { active: boolean, visible: boolean, tight: boolean }
+---@param mark table
+local function build(buf, is, mark)
+  local p = highlights.palette
+  local tab = parts.piece()
+  local bo = vim.bo[buf]
+  local accent = is.active and _config.style == "accent"
+
+  local bg, fg = p.bar, is.visible and p.text or p.dim
+  if is.active then
+    bg = accent and require("ui.project").of(buf).color or p.page
+    fg = accent and p.on_accent or p.text
+  end
+  -- On a project's colour everything is one ink: the shapes tell it apart.
+  local function ink(own)
+    return highlights.on(accent and p.on_accent or own or fg, bg, is.active)
+  end
+  local body = ink()
+
+  if accent then
+    tab.add(highlights.on(bg, p.bar), mark.left)
+  elseif is.active then
+    tab.add(highlights.on(require("ui.project").of(buf).color, bg), mark.edge)
+  end
+  tab.click("TablineHandleClick", buf)
+  if not is.active then
+    tab.add(body, " ")
+  end
+
+  if buffers.is_pinned(buf) then
+    tab.add(ink(), mark.pinned .. " ")
+  end
+  if _config.show_bufnr then
+    tab.add(body, buf .. " ")
+  end
+  local icon, icon_color = parts.icon(buf, mark)
+  if icon and not (is.tight and not is.active) then
+    tab.add(ink(icon_color), icon .. " ")
+  end
+
+  local room = is.tight and not is.active and TIGHT_NAME or _config.max_name_length
+  parts.label(tab, buf, names[buf], room, body, ink(is.active and p.dim or p.faint))
+  parts.badges(tab, buf, mark, ink, _config)
+  parts.close(tab, buf, mark, ink, _config.show_close and not (is.tight and not is.active))
+  tab.add(body, " ")
+  tab.click()
+  if accent then
+    tab.add(highlights.on(bg, p.bar), mark.right)
+  end
+  return tab
+end
+
+-- ─── the ends of the row ──────────────────────────────────────────────────
+
+--- The explorer's title, as wide as the explorer, so that tabs start where
+--- the text does. Nothing when it is not at the left edge.
+local function over_explorer()
+  local state = package.loaded["custom.explorer.state"]
+  local win = state and state.win
+  if not (_config.offset_explorer and win and api.nvim_win_is_valid(win)) then
+    return nil
+  end
+  if
+    api.nvim_win_get_tabpage(win) ~= api.nvim_get_current_tabpage()
+    or api.nvim_win_get_config(win).relative ~= ""
+    or api.nvim_win_get_position(win)[2] ~= 0
+  then
+    return nil
+  end
+  local width = api.nvim_win_get_width(win)
+  if width > vim.o.columns / 2 then
+    return nil -- a wide one leaves the tabs too little
+  end
+  local title = parts.piece()
+  title.add("TabLine", text.pad_right(text.truncate("  Explorer", width), width))
+  title.add(highlights.on(highlights.palette.faint, highlights.palette.bar), glyphs.get("buffer.divider"))
+  return title
+end
+
+--- What is stashed, and the tab pages when there is more than one.
+local function right_end()
+  local p = highlights.palette
+  local out = parts.piece()
+  -- Asked only when something has loaded it: before that nothing is stashed.
+  local stash = package.loaded["custom.workspace_manager.state"]
+  local stashed = _config.show_stash and stash and stash.count() or 0
+  if stashed > 0 then
+    out.click("TablineHandleStash", 0)
+    out.add(highlights.on(p.warn, p.bar), (" %s %d stashed "):format(glyphs.get("mark.bullet"), stashed))
+    out.click()
+  end
+  local pages = api.nvim_list_tabpages()
+  if #pages > 1 then
+    local current = api.nvim_get_current_tabpage()
+    for i, page in ipairs(pages) do
+      out.parts[#out.parts + 1] = "%" .. i .. "T"
+      out.add(page == current and "TabLineSel" or "TabLine", " " .. i .. " ")
+    end
+    out.parts[#out.parts + 1] = "%T"
+  end
+  return out
 end
 
 -- ─── render ───────────────────────────────────────────────────────────────
+
+--- The stretch of `list` around `at` that fits in `room` cells.
+---@return integer first, integer last
+local function stretch(list, at, room, width_of)
+  local first, last = at, at
+  local used = width_of(list[at])
+  local left, right = true, true
+  while left or right do
+    right = right and last < #list and used + width_of(list[last + 1]) <= room
+    if right then
+      last = last + 1
+      used = used + width_of(list[last])
+    end
+    left = left and first > 1 and used + width_of(list[first - 1]) <= room
+    if left then
+      first = first - 1
+      used = used + width_of(list[first])
+    end
+  end
+  return first, last
+end
+
+---@return string
 function M.render()
   if not _config then
     return ""
   end
-
-  local bufs = buffers_mod.get_buffers()
-  if #bufs == 0 then
-    return "%#TabLineFill#"
-  end
-
-  local current = vim.api.nvim_get_current_buf()
-
-  -- Find active buffer position
-  local cur_idx = 1
-  for i, b in ipairs(bufs) do
-    if b == current then
-      cur_idx = i
-      break
+  local all = buffers.get_buffers()
+  if names_for ~= all then
+    names, names_for = {}, all
+    -- Under its project's name a file need only differ from the others there.
+    local lists = { all }
+    if stage.STYLES[_config.style] then
+      lists = vim.tbl_map(function(group)
+        return group.bufs
+      end, buffers.groups())
+    end
+    for _, list in ipairs(lists) do
+      names = vim.tbl_extend("force", names, buffers.get_display_names(list))
     end
   end
 
-  -- Slicing window calculation
-  local si, ei, trunc_l, trunc_r = compute_window(#bufs, cur_idx, _config.max_buffers)
-
+  local mark = parts.marks(_config)
+  local active = buffers.active()
   local visible = {}
-  for i = si, ei do
-    visible[#visible + 1] = bufs[i]
+  for _, win in ipairs(api.nvim_tabpage_list_wins(0)) do
+    visible[api.nvim_win_get_buf(win)] = true
   end
 
-  local names = get_names(visible, _config.max_name_length)
+  local before, after = over_explorer(), right_end()
+  local room = vim.o.columns - (before and before.width or 0) - after.width
 
-  -- Estimate visual layout width for responsive triggers
-  local total_cols = vim.o.columns
-  local estimated_width = 0
-  for _, b in ipairs(visible) do
-    if is_valid_buf(b) then
-      local n = names[b] or "[?]"
-      -- Est. buffer number (3) + DevIcon (3) + name (len) + readonly (2) + close (2) + padding
-      estimated_width = estimated_width + #n + 12
-    end
+  if stage.STYLES[_config.style] then
+    local row = stage.draw({
+      config = _config,
+      mark = mark,
+      names = names,
+      active = active,
+      visible = visible,
+      room = room,
+    })
+    return table.concat(before and before.parts or {}) .. table.concat(row) .. "%#TabLineFill#%=" .. table.concat(after.parts)
   end
 
-  -- Trigger smart collapse if spacing is restricted
-  local collapse = (estimated_width > total_cols - 10) or (#bufs > 8)
-
-  -- Render elements array
-  local parts = {}
-  local n = 0
-  local function P(s)
-    n = n + 1
-    parts[n] = s
-  end
-
-  -- Left truncation symbol
-  if trunc_l then
-    P("%#TabLineTrunc#")
-    P("  ")
-  end
-
-  local ok_mini, mini_icons = pcall(require, "mini.icons")
-
-  -- Render visible buffers
-  for i = si, ei do
-    local b = bufs[i]
-
-    if is_valid_buf(b) then
-      local is_cur = (b == current)
-      local is_ro = vim.bo[b].readonly or not vim.bo[b].modifiable
-
-      -- 1. Project details & dynamic highlight generation
-      local proj = projects_mod.of(b)
-      local sel_hl, edge_hl, close_hl, ro_hl
-
-      if is_cur then
-        sel_hl, edge_hl, close_hl, ro_hl = highlights_mod.get_project_highlights(proj.color)
-      end
-
-      -- 2. DevIcon from mini.icons
-      local icon, icon_hl = "󰈙", "TabLine"
-      if ok_mini then
-        local name = vim.api.nvim_buf_get_name(b)
-        if name ~= "" then
-          local file_icon, file_hl = mini_icons.get("file", name)
-          if file_icon then
-            icon = file_icon
-            icon_hl = file_hl
-          end
-        end
-      end
-
-      -- In inactive tabs under collapse pressure, we hide the icon
-      local show_icon = not (collapse and not is_cur)
-
-      -- 3. File name (shrink if inactive under collapse pressure)
-      local raw_name = names[b] or "[?]"
-      if collapse and not is_cur then
-        raw_name = shrink_name(raw_name)
-      end
-      local clean_name = raw_name:gsub("%%", "%%%%")
-
-      -- ─── Tab Rendering ───
-
-      -- Tab Separator between inactive tabs
-      if i > si and not is_cur and bufs[i - 1] ~= current then
-        P("%#TabLineSep#")
-        P("│")
-      end
-
-      if is_cur then
-        -- Active slanted tab start
-        P("%#" .. edge_hl .. "#")
-        P(SLANT_LEFT)
-
-        -- Active container body
-        P("%#" .. sel_hl .. "#")
-        P(get_click_str(b))
-
-        -- Optional Buffer Number
-        if _config.show_bufnr then
-          P(" " .. b .. " ")
-        else
-          P(" ")
-        end
-
-        -- DevIcon with native colors and project active background matching
-        local active_icon_hl = get_active_icon_highlight(proj.color, icon_hl)
-        P("%#" .. active_icon_hl .. "#")
-        P(icon)
-
-        -- Buffer Name
-        P("%#" .. sel_hl .. "#")
-        P(" " .. clean_name)
-
-        -- Readonly status lock
-        if is_ro then
-          P(" %#" .. ro_hl .. "#󰌾%#" .. sel_hl .. "#")
-        end
-
-        -- Close icon
-        if _config.show_close then
-          P(" %#" .. close_hl .. "#")
-          P(get_close_str(b))
-          P(_config.close_icon)
-          P("%X")
-        end
-
-        P(" ")
-        P("%X") -- End click target
-
-        -- Active slanted tab end
-        P("%#" .. edge_hl .. "#")
-        P(SLANT_RIGHT)
-      else
-        -- Inactive tab body
-        P("%#TabLine#")
-        P(get_click_str(b))
-
-        -- Optional Buffer Number
-        if _config.show_bufnr then
-          P("  " .. b .. " ")
-        else
-          P("  ")
-        end
-
-        -- Inactive Icon (rendered in its standard highlight, if not collapsed)
-        if show_icon then
-          P("%#" .. icon_hl .. "#")
-          P(icon)
-          P("%#TabLine#")
-        end
-
-        -- Filename
-        P(" " .. clean_name)
-
-        -- Readonly status lock
-        if is_ro then
-          P(" %#TabLineReadOnly#󰌾%#TabLine#")
-        end
-
-        -- Close icon (hidden on inactive tabs under collapse pressure)
-        if _config.show_close and not (collapse and not is_cur) then
-          P(" %#TabLineClose#")
-          P(get_close_str(b))
-          P(_config.close_icon)
-          P("%X")
-        end
-
-        P(" ")
-        P("%X") -- End click target
+  local pinned, others = {}, {}
+  local at = 1
+  for _, buf in ipairs(all) do
+    if api.nvim_buf_is_valid(buf) then
+      local list = buffers.is_pinned(buf) and pinned or others
+      list[#list + 1] = buf
+      if buf == active and list == others then
+        at = #others
       end
     end
   end
 
-  -- Right truncation symbol
-  if trunc_r then
-    P("%#TabLineTrunc#")
-    P("  ")
+  local tabs, tight = {}, false
+  local function tab_of(buf)
+    if not tabs[buf] then
+      tabs[buf] = build(buf, { active = buf == active, visible = visible[buf] or false, tight = tight }, mark)
+    end
+    return tabs[buf]
+  end
+  local function width_of(buf)
+    return tab_of(buf).width + 1 -- and the divider
+  end
+  local function pins_width()
+    local sum = 0
+    for _, buf in ipairs(pinned) do
+      sum = sum + width_of(buf)
+    end
+    return sum
   end
 
-  P("%#TabLineFill#")
-  return table.concat(parts)
+  -- In full; else without the icons and buttons of the others; else as many
+  -- as fit, and at each end how many do not.
+  local first, last = 1, 0
+  if #others > 0 then
+    first, last = stretch(others, at, room - pins_width(), width_of)
+    if last - first + 1 < #others then
+      tight, tabs = true, {}
+      first, last = stretch(others, at, room - pins_width(), width_of)
+      if last - first + 1 < #others then
+        local counters = 2 * (#tostring(#others) + 4)
+        first, last = stretch(others, at, room - pins_width() - counters, width_of)
+      end
+    end
+  elseif pins_width() > room then
+    tight, tabs = true, {}
+  end
+
+  local out = {}
+  local function put(from)
+    vim.list_extend(out, from.parts)
+  end
+  local function counter(label, buf)
+    local more = parts.piece()
+    more.click("TablineHandleMore", buf)
+    more.add("TabLine", label)
+    more.click()
+    put(more)
+  end
+
+  if before then
+    put(before)
+  end
+  local drawn = vim.list_extend({}, pinned)
+  if first > 1 then
+    drawn[#drawn + 1] = "left"
+  end
+  vim.list_extend(drawn, others, first, last)
+
+  local faint = highlights.on(highlights.palette.faint, highlights.palette.bar)
+  local previous
+  for _, buf in ipairs(drawn) do
+    if buf == "left" then
+      counter((" %s %d "):format(mark.more_left, first - 1), others[first - 1])
+    else
+      -- The active tab has edges of its own.
+      if type(previous) == "number" then
+        local edge = buf == active or previous == active
+        out[#out + 1] = "%#" .. faint .. "#" .. (edge and " " or mark.divider)
+      end
+      put(tab_of(buf))
+    end
+    previous = buf
+  end
+  if last < #others then
+    counter((" %d %s "):format(#others - last, mark.more_right), others[last + 1])
+  end
+
+  out[#out + 1] = "%#TabLineFill#%="
+  put(after)
+  return table.concat(out)
 end
 
 return M

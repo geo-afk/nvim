@@ -21,12 +21,6 @@
 
 local M = {}
 
-local _config = nil -- set by M.setup()
-
-function M.setup(config)
-  _config = config
-end
-
 -- ─── handlers ─────────────────────────────────────────────────────────────
 
 --- Left / middle click on the buffer label area.
@@ -41,9 +35,7 @@ function M.handle_click(bufnr, clicks, button, modifier)
 
   if button == "m" then
     -- Middle click → close
-    local buffers = require("ui.tabline.buffers")
-    local focus = _config and _config.focus_on_close or "left"
-    buffers.close(bufnr, focus)
+    require("ui.tabline").close_buffer(bufnr)
   elseif button == "l" then
     -- Left click → switch
     -- Use the smart switcher from the main module to ensure sidebar windows
@@ -64,10 +56,24 @@ function M.handle_close(bufnr, clicks, button, modifier)
   end
 
   if button == "l" or button == "m" then
-    local buffers = require("ui.tabline.buffers")
-    local focus = _config and _config.focus_on_close or "left"
-    buffers.close(bufnr, focus)
+    require("ui.tabline").close_buffer(bufnr)
   end
+end
+
+--- Click on "how many more": on to the nearest of them. Its own handler, so
+--- that a middle click does not close a file that is not on the screen.
+---@param bufnr integer
+function M.handle_more(bufnr)
+  if vim.api.nvim_buf_is_valid(bufnr) then
+    require("ui.tabline").switch_to_buffer(bufnr)
+  end
+end
+
+--- Click on the count of stashed windows: the list of them.
+function M.handle_stash()
+  vim.schedule(function()
+    require("custom.workspace_manager").pick()
+  end)
 end
 
 -- ─── global registration ──────────────────────────────────────────────────
@@ -77,5 +83,7 @@ end
 
 _G.TablineHandleClick = M.handle_click
 _G.TablineHandleClose = M.handle_close
+_G.TablineHandleMore = M.handle_more
+_G.TablineHandleStash = M.handle_stash
 
 return M

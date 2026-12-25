@@ -1,92 +1,72 @@
 -- tabline/highlights.lua
--- Programmatically extracts colors from the active theme and generates
--- dynamic, cached project-specific highlight groups.
+-- The bar's colours, taken from the active colorscheme.
 
 local M = {}
 
----@type table<string, table> Cached definitions for highlights
-local dynamic_hl_cache = {}
-
 local color = require("ui.theme.color")
+local contrast = require("ui.theme.contrast")
 
---- The bar's own background: the editor's, a shade darker.
-local function bar_background(normal_bg)
-  return color.scale(normal_bg, vim.o.background == "dark" and 0.86 or 0.93)
-end
+--- Groups made on demand, by what they look like. :colorscheme clears them all.
+---@type table<string, boolean>
+local made = {}
 
---- Set or reapply all primary highlight groups.
---- Called on setup and on ColorScheme change.
-function M.setup()
-  local tokens = require("ui.theme.vocab").tokens({})
-  local normal_bg, normal_fg = tokens.bg, tokens.fg
-  local tabline_fg = color.first("TabLine", "fg") or tokens.fg_dim
-  local dark_bg = bar_background(normal_bg)
+---@class TablinePalette
+---@field bar string        the bar's own background
+---@field page string       the editor's background
+---@field text string       the editor's text
+---@field dim string        a tab that is not on screen
+---@field faint string      separators, close buttons
+---@field on_accent string  text on a project's colour
+---@field error string
+---@field warn string
+---@type TablinePalette
+M.palette = nil
 
-  -- Set core highlight groups
-  vim.api.nvim_set_hl(0, "TabLineFill", { bg = dark_bg })
-  vim.api.nvim_set_hl(0, "TabLine", { bg = dark_bg, fg = tabline_fg })
-  vim.api.nvim_set_hl(0, "TabLineSel", { bg = normal_bg, fg = normal_fg, bold = true })
-  vim.api.nvim_set_hl(0, "TabLineSep", { bg = dark_bg, fg = color.scale(tabline_fg, 0.6) })
-  vim.api.nvim_set_hl(0, "TabLineTrunc", { bg = dark_bg, fg = tabline_fg })
+--- Whether the bar has the page's own background, as the statusline does.
+local flat = false
 
-  -- Close button highlights
-  vim.api.nvim_set_hl(0, "TabLineClose", { bg = dark_bg, fg = color.scale(tabline_fg, 0.7) })
-  vim.api.nvim_set_hl(0, "TabLineCloseSel", { bg = normal_bg, fg = tokens.error_fg, bold = true })
-
-  -- Custom locks/readonly highlights
-  vim.api.nvim_set_hl(0, "TabLineReadOnly", { bg = dark_bg, fg = tokens.warning_fg })
-  vim.api.nvim_set_hl(0, "TabLineReadOnlySel", { bg = normal_bg, fg = tokens.warning_fg })
-
-  -- Reset dynamic highlight cache so they are regenerated under the new colorscheme
-  dynamic_hl_cache = {}
-end
-
---- Dynamically construct a cached active highlight group with the project accent as the background.
----@param project_color string Hex color of the project accent
----@return string sel_hl, string edge_hl, string close_hl, string ro_hl
-function M.get_project_highlights(project_color)
-  local key = project_color:gsub("#", "")
-  local sel_hl = "TabLineSelProj_" .. key
-  local edge_hl = "TabLineProjEdgeSel_" .. key
-  local close_hl = "TabLineProjCloseSel_" .. key
-  local ro_hl = "TabLineProjRoSel_" .. key
-
-  if dynamic_hl_cache[key] then
-    return sel_hl, edge_hl, close_hl, ro_hl
+--- Set or reapply the groups. Called on setup and on ColorScheme.
+---@param on_page boolean|nil whether to change `flat`, and to what
+function M.setup(on_page)
+  if on_page ~= nil then
+    flat = on_page
   end
-
   local tokens = require("ui.theme.vocab").tokens({})
-  local on_accent, dark_bg = tokens.on_accent, bar_background(tokens.bg)
+  -- The editor's background, a shade darker.
+  local bar = flat and tokens.bg or color.scale(tokens.bg, vim.o.background == "dark" and 0.86 or 0.93)
+  local function readable(fg)
+    return contrast.ensure(fg, bar, contrast.LEVELS.AA)
+  end
+  local dim = readable(tokens.fg_dim)
+  M.palette = {
+    bar = bar,
+    page = tokens.bg,
+    text = tokens.fg,
+    dim = dim,
+    faint = color.mix(dim, bar, 0.6),
+    on_accent = tokens.on_accent,
+    error = readable(tokens.error_fg),
+    warn = readable(tokens.warning_fg),
+  }
 
-  -- 1. Active container body with solid project color as background, high-contrast dark text
-  vim.api.nvim_set_hl(0, sel_hl, {
-    bg = project_color,
-    fg = on_accent,
-    bold = true,
-  })
+  vim.api.nvim_set_hl(0, "TabLineFill", { bg = bar })
+  vim.api.nvim_set_hl(0, "TabLine", { bg = bar, fg = dim })
+  vim.api.nvim_set_hl(0, "TabLineSel", { bg = tokens.bg, fg = tokens.fg, bold = true })
+  made = {}
+end
 
-  -- 2. Left/right edge slants (rendered as solid slants of project_color on top of dark_bg)
-  vim.api.nvim_set_hl(0, edge_hl, {
-    bg = dark_bg,
-    fg = project_color,
-  })
-
-  -- 3. Close button inside the active project tab
-  vim.api.nvim_set_hl(0, close_hl, {
-    bg = project_color,
-    fg = on_accent,
-    bold = true,
-  })
-
-  -- 4. Readonly lock icon inside the active project tab
-  vim.api.nvim_set_hl(0, ro_hl, {
-    bg = project_color,
-    fg = on_accent,
-    bold = true,
-  })
-
-  dynamic_hl_cache[key] = true
-  return sel_hl, edge_hl, close_hl, ro_hl
+--- A group with these colours.
+---@param fg string
+---@param bg string
+---@param bold boolean|nil
+---@return string
+function M.on(fg, bg, bold)
+  local name = "TabLine_" .. fg:sub(2) .. "_" .. bg:sub(2) .. (bold and "_b" or "")
+  if not made[name] then
+    vim.api.nvim_set_hl(0, name, { fg = fg, bg = bg, bold = bold })
+    made[name] = true
+  end
+  return name
 end
 
 return M

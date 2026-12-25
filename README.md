@@ -314,6 +314,31 @@ Floating command line and search UI with live preview and animated transitions.
 ### `ui.statusline` & `ui.tabline`
 Hand-rolled, high-performance UI components with component-level dirty tracking.
 
+The tabline shows the listed buffers in one of six styles. Set `style` in
+`lua/ui/tabline/config.lua`; `:TablineStyle ribbon` tries one until you quit.
+
+| Style | |
+|---|---|
+| `carousel` | The active file in the middle of its project's; other projects folded at the ends |
+| `ribbon` | Every file on one strip, by project, the active one in the middle |
+| `wings` | The active file in the middle, its project on the left, the others on the right |
+| `strip` | Like `ribbon`, with only the active file named |
+| `accent` | A row of tabs, the active one slanted in its project's colour |
+| `connected` | A row of tabs, the active one joined to the text below it |
+
+- The first four number the files: `<A-1>` to `<A-9>` go there. `carousel` and `wings`
+  count within the project, the others along the whole bar. `<leader>b]` and
+  `<leader>b[` go to the next and previous project, as does a click on a folded one.
+- `●` in place of the close button marks unsaved changes. Closing such a file, or a
+  terminal that is still running, asks first.
+- The errors of a file, or else its warnings, are counted on its tab.
+- Tabs start where the explorer ends. When they do not all fit, `‹ 3` and `5 ›` say how
+  many are out of sight; a click goes to the nearest.
+- On the right: the stashed windows (click for the list) and the tab pages.
+- `<Tab>` / `<S-Tab>` next and previous, `<A-c>` close, `<leader>bp` pin, `<leader>bo`
+  close the others (not the pinned, unsaved or running), `<leader>bh` / `<leader>bl` move.
+  The order and the pins come back with the session.
+
 ### `custom.terminal_manager`
 VS Code-style managed terminal panel with profiles, virtualenv detection, and sidebar list.
 - `<leader>zs` sends the line or selection to the terminal, opening one if needed;
