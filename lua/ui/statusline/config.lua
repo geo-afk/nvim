@@ -1,13 +1,20 @@
 local M = {}
 
+--- The styles, in the order :StatuslineStyle offers them.
+M.STYLES = { "live", "classic" }
+
 M.defaults = {
+  -- "live"     the function the cursor is in, in the middle; there too the
+  --            selection, the search, the macro or the debugger while there is one
+  -- "classic"  the file with its size, lines and encoding; made of `sections`
+  style = "live",
+  -- How far into the file, in the live style:
+  --   "bar"      a bar that fills by an eighth of a cell at a time
+  --   "line"     a thin line, heavy for what is behind
+  --   "percent"  the number alone
+  progress = "bar",
   global = true,
   transparent = true,
-  animation = {
-    enabled = true,
-    interval = 45,
-    steps = 5,
-  },
   -- separators = {
   --   wide = " ║ ",
   --   compact = " ",

@@ -17,18 +17,20 @@
 --
 -- EVENT → DIRTY COMPONENT MAPPING
 -- ════════════════════════════════
---  BufEnter / BufLeave / WinEnter / WinLeave  → ALL (active hl changes)
+--  BufEnter / WinEnter / WinLeave …            → ALL (active hl changes)
 --  BufWritePost / BufReadPost                  → file, git
+--  FocusGained / TermClose / DirChanged …      → git
 --  OptionSet(paste,spell,wrap)                 → system
 --  OptionSet(fileencoding,fileformat)          → file
 --  RecordingEnter / RecordingLeave             → system
 --  VimResized                                  → ALL (width tiers change)
---  DirChanged                                  → git, system (CWD display)
---  LspAttach / LspDetach                       → lsp
---  DiagnosticChanged                           → lsp
+--  DirChanged                                  → system (CWD display)
+--  LspAttach / LspDetach / DiagnosticChanged   → lsp
 --  ColorScheme                                 → ALL (highlights rebuilt)
 --  ModeChanged                                 → mode  (always-fresh; kept
 --                                                        for the redraw nudge)
+-- Typing has no line here: the file section is keyed on what it changes
+-- (FACTS in builder.lua).
 -- =============================================================================
 
 local M = {}
@@ -36,7 +38,6 @@ local uv = vim.uv
 
 local builder, git_comp, lsp_comp
 local opts_ref
-local anim_timer
 
 -- ---------------------------------------------------------------------------
 -- Time-gated redraw (16 ms minimum between explicit redraws)
@@ -71,64 +72,6 @@ end
 
 M.schedule_redraw = schedule_redraw
 
----Rendered statusline for the current window, used to detect a settled pulse.
----@return string
-local function render_signature()
-  local ok, out = pcall(builder.render, vim.api.nvim_get_current_win())
-  return ok and tostring(out) or ""
-end
-
-local function stop_anim_timer()
-  if anim_timer then
-    anim_timer:stop()
-    if not anim_timer:is_closing() then
-      anim_timer:close()
-    end
-    anim_timer = nil
-  end
-end
-
----Redraw repeatedly until the rendered output settles.
----
----This used to fire `steps` redraws at `interval` ms unconditionally, on EVERY
----ModeChanged and BufEnter -- five redrawstatus calls spread over 225 ms for a
----mode pill whose colour changes once and instantly.  Nothing interpolates
----between frames, so four of the five rendered byte-identical output.
----It now stops as soon as two consecutive renders agree, which in the common
----case is after the second tick.  (L5 in docs/line-eval.md.)
-local function pulse_redraw()
-  if not opts_ref or not opts_ref.animation or not opts_ref.animation.enabled then
-    schedule_redraw()
-    return
-  end
-
-  stop_anim_timer()
-
-  local steps = opts_ref.animation.steps or 5
-  local tick = 0
-  local last = nil ---@type string|nil
-
-  anim_timer = uv.new_timer()
-  anim_timer:start(
-    0,
-    opts_ref.animation.interval or 45,
-    vim.schedule_wrap(function()
-      tick = tick + 1
-      local sig = render_signature()
-      local settled = (last ~= nil and sig == last)
-      last = sig
-
-      if not settled then
-        schedule_redraw()
-      end
-
-      if settled or tick >= steps then
-        stop_anim_timer()
-      end
-    end)
-  )
-end
-
 -- ---------------------------------------------------------------------------
 -- Eval bridge
 -- ---------------------------------------------------------------------------
@@ -138,7 +81,7 @@ function M.eval()
   if ok then
     return result
   end
-  return " [statusline error: " .. tostring(result) .. "] "
+  return " [statusline error: " .. tostring(result):gsub("[\r\n]+", " "):gsub("%%", "%%%%") .. "] "
 end
 
 -- ---------------------------------------------------------------------------
@@ -168,27 +111,24 @@ local function setup_autocmds()
   -- the mode pill colour updates even if no other data changed.
   vim.api.nvim_create_autocmd("ModeChanged", {
     group = group,
-    callback = vim.schedule_wrap(pulse_redraw),
+    callback = schedule_redraw,
   })
 
-  -- ── File writes: invalidate file + git ────────────────────────────────────
+  -- ── Reading and writing ───────────────────────────────────────────────────
   vim.api.nvim_create_autocmd({ "BufWritePost", "BufReadPost" }, {
     group = group,
-    callback = function(args)
+    callback = function()
       builder.mark_dirty("file")
-      git_comp.update(vim.fn.getcwd())
-      -- git callback calls schedule_redraw when async fetch completes
     end,
   })
 
-  -- ── BufEnter: invalidate file cache for this buffer ───────────────────────
-  vim.api.nvim_create_autocmd("BufEnter", {
+  -- ── Entering a buffer: the accent is its language's ───────────────────────
+  vim.api.nvim_create_autocmd({ "BufEnter", "FileType" }, {
     group = group,
     callback = function(args)
-      require("ui.statusline.highlights").setup(opts_ref, args.buf)
-      builder.mark_dirty("file")
-      builder.mark_dirty_all()
-      pulse_redraw()
+      if args.buf == vim.api.nvim_get_current_buf() then
+        require("ui.statusline.highlights").enter(opts_ref, args.buf)
+      end
     end,
   })
 
@@ -230,25 +170,27 @@ local function setup_autocmds()
     end,
   })
 
-  -- ── Directory change: git + system (CWD display) ──────────────────────────
+  -- ── Directory change: system (CWD display) ──────────────────────────
   vim.api.nvim_create_autocmd("DirChanged", {
     group = group,
     callback = function()
       require("ui.statusline.components.system").invalidate_cwd()
-      builder.mark_dirty("git")
       builder.mark_dirty("system")
-      git_comp.update(vim.fn.getcwd())
       schedule_redraw()
     end,
   })
 
   -- ── Git ───────────────────────────────────────────────────────────────────
-  -- git_comp.update fires an async fetch; its callback marks git dirty
-  -- and calls schedule_redraw when the result is ready.
-  vim.api.nvim_create_autocmd({ "BufWritePost", "BufEnter", "DirChanged" }, {
+  -- git_comp.update asks in the background and draws when it has the answer.
+  -- Coming back from another program or a terminal: git was perhaps used there.
+  vim.api.nvim_create_autocmd({ "BufWritePost", "BufEnter", "DirChanged", "FocusGained", "TermClose", "ShellCmdPost" }, {
     group = group,
-    callback = function()
-      git_comp.update(vim.fn.getcwd())
+    callback = function(args)
+      if args.event == "DirChanged" or args.event == "TermClose" then
+        git_comp.forget_roots()
+      end
+      builder.mark_dirty("git")
+      git_comp.update()
     end,
   })
 
@@ -266,11 +208,15 @@ local function setup_autocmds()
     group = group,
     callback = function(args)
       lsp_comp.invalidate_clients(args.buf)
-      local cid = args.data and args.data.client_id
-      if cid then
-        lsp_comp.clear_client(cid)
-      end
       builder.mark_dirty("lsp")
+      schedule_redraw()
+    end,
+  })
+
+  vim.api.nvim_create_autocmd("User", {
+    group = group,
+    pattern = "LspProblemsChanged",
+    callback = function()
       schedule_redraw()
     end,
   })
@@ -330,6 +276,23 @@ end
 -- ---------------------------------------------------------------------------
 -- Public entry point
 -- ---------------------------------------------------------------------------
+--- Change how the bar looks, until Neovim is closed; config.lua has the default.
+---@param name string
+---@return boolean
+function M.set_style(name)
+  local config = require("ui.statusline.config")
+  if not vim.list_contains(config.STYLES, name) then
+    vim.notify(
+      ("statusline: no style %q; there are %s"):format(tostring(name), table.concat(config.STYLES, ", ")),
+      vim.log.levels.ERROR
+    )
+    return false
+  end
+  config.options.style = name
+  schedule_redraw()
+  return true
+end
+
 function M.setup(user_opts)
   local opts = require("ui.statusline.config").setup(vim.tbl_deep_extend("force", defaults, user_opts or {}))
   opts_ref = opts
@@ -341,10 +304,10 @@ function M.setup(user_opts)
   builder.reset()
   require("ui.statusline.highlights").setup(opts, vim.api.nvim_get_current_buf())
 
-  lsp_comp.redraw_fn = function()
-    builder.mark_dirty("lsp")
-    schedule_redraw()
+  if not M.set_style(opts.style) then
+    M.set_style(require("ui.statusline.config").defaults.style)
   end
+  require("ui.statusline.live").redraw_fn = schedule_redraw
 
   git_comp.redraw_fn = function()
     builder.mark_dirty("git")
@@ -364,7 +327,23 @@ function M.setup(user_opts)
   vim.api.nvim_create_user_command("StatuslineDebug", function()
     vim.print(builder.debug())
   end, { force = true })
-  git_comp.update(vim.fn.getcwd())
+  vim.api.nvim_create_user_command("StatuslineStyle", function(o)
+    if o.args == "" then
+      vim.notify("statusline: " .. require("ui.statusline.config").options.style)
+    else
+      M.set_style(o.args)
+    end
+  end, {
+    force = true,
+    nargs = "?",
+    desc = "Statusline: show or change the style",
+    complete = function(lead)
+      return vim.tbl_filter(function(name)
+        return vim.startswith(name, lead)
+      end, require("ui.statusline.config").STYLES)
+    end,
+  })
+  git_comp.update()
 end
 
 function M.debug()

@@ -88,12 +88,12 @@ end
 
 -- ─── the ends of the row ──────────────────────────────────────────────────
 
---- The explorer's title, as wide as the explorer, so that tabs start where
---- the text does. Nothing when it is not at the left edge.
-local function over_explorer()
+--- The width of the explorer when the tabs start beside it, else nil.
+---@return integer|nil
+local function explorer_width()
   local state = package.loaded["custom.explorer.state"]
   local win = state and state.win
-  if not (_config.offset_explorer and win and api.nvim_win_is_valid(win)) then
+  if not (_config and _config.offset_explorer and win and api.nvim_win_is_valid(win)) then
     return nil
   end
   if
@@ -104,8 +104,23 @@ local function over_explorer()
     return nil
   end
   local width = api.nvim_win_get_width(win)
-  if width > vim.o.columns / 2 then
-    return nil -- a wide one leaves the tabs too little
+  -- A wide one leaves the tabs too little.
+  return width <= vim.o.columns / 2 and width or nil
+end
+
+--- The cells before the first tab: the statusline shares the bar's middle.
+---@return integer
+function M.offset()
+  local width = explorer_width()
+  return width and width + 1 or 0
+end
+
+--- The explorer's title, as wide as the explorer, so that tabs start where
+--- the text does. Nothing when it is not at the left edge.
+local function over_explorer()
+  local width = explorer_width()
+  if not width then
+    return nil
   end
   local title = parts.piece()
   title.add("TabLine", text.pad_right(text.truncate("  Explorer", width), width))

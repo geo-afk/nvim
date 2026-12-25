@@ -392,6 +392,9 @@ function M.build_config(opts)
       task_tags.handler((config.handlers or {})["textDocument/publishDiagnostics"])
   end
 
+  -- Started by nvim-jdtls, which does not know what vim.lsp.config("*") says.
+  config.on_exit = require("utils.lsp_problems").on_exit
+
   -- Auto-recover from stale OSGi configuration area (exit 13).
   local ok_cfg, cfg_mod = pcall(require, "ported.java.configuration")
   if ok_cfg then

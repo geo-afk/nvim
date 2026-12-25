@@ -314,6 +314,20 @@ Floating command line and search UI with live preview and animated transitions.
 ### `ui.statusline` & `ui.tabline`
 Hand-rolled, high-performance UI components with component-level dirty tracking.
 
+The statusline has two styles: `style` in `lua/ui/statusline/config.lua`, or
+`:StatuslineStyle classic` to try one until you quit.
+
+- `live`: the mode and git on the left, problems and the position on the right. The
+  middle says which function or Markdown section the cursor is in. While you select,
+  stand on a search match, record a macro or debug, it says that instead.
+  `progress` in the same file draws how far into the file you are as a `bar`, a thin
+  `line` or the `percent` alone.
+- A language server that is not installed or has crashed is named on the right;
+  `:LspProblems`, or a click on it, says why and what to do.
+- `classic`: the file with its size, lines and encoding, and the working directory.
+- Encoding and line endings show in `live` only when they are not the usual ones.
+- Git is that of the file's own repository, with the commits to push and to pull.
+
 The tabline shows the listed buffers in one of six styles. Set `style` in
 `lua/ui/tabline/config.lua`; `:TablineStyle ribbon` tries one until you quit.
 

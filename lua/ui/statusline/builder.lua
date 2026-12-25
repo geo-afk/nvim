@@ -30,9 +30,25 @@ local stats = {
 
 local ALWAYS_FRESH = { mode = true, cursor = true }
 
+-- What a section draws that changes without an event of its own: typing sets
+-- 'modified' and adds lines, a filetype is found after the buffer is entered.
+local FACTS = {
+  file = function(bufnr)
+    local bo = vim.bo[bufnr]
+    return ("%s %s %s %s %d"):format(
+      bo.modified,
+      bo.readonly or not bo.modifiable,
+      bo.filetype,
+      vim.api.nvim_buf_get_name(bufnr),
+      vim.api.nvim_buf_line_count(bufnr)
+    )
+  end,
+}
+
 local function cache_key(sec, ctx)
   local bucket = math.floor((ctx.width or 80) / 8)
-  return table.concat({ sec.id, ctx.bufnr or 0, bucket, ctx.active and "a" or "i" }, ":")
+  local facts = FACTS[sec.id] and FACTS[sec.id](ctx.bufnr) or ""
+  return table.concat({ sec.id, ctx.bufnr or 0, bucket, ctx.active and "a" or "i", facts }, ":")
 end
 
 local function is_minimal_buf(bufnr)
@@ -222,6 +238,9 @@ end
 function M.render(winid)
   stats.renders = stats.renders + 1
   winid = (winid == 0 or not winid) and vim.api.nvim_get_current_win() or winid
+  if config.options.style == "live" then
+    return require("ui.statusline.live").render(winid)
+  end
   local bufnr = vim.api.nvim_win_get_buf(winid)
   local active = (winid == vim.api.nvim_get_current_win())
 

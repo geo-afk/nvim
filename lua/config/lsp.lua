@@ -297,9 +297,12 @@ end
 function M.setup_lsps()
   ensure_mason_bin_on_path()
 
+  local problems = require("utils.lsp_problems")
+
   -- Default setup  lsp clients
   vim.lsp.config("*", {
     capabilities = get_capabilities(),
+    on_exit = problems.on_exit,
   })
 
   -- Configure every server first, then enable them in one call: each
@@ -313,10 +316,12 @@ function M.setup_lsps()
       names[#names + 1] = key
     else
       vim.notify("Failed to load LSP config  " .. key .. ": " .. tostring(config), vim.log.levels.WARN)
+      problems.record(key, { kind = "config", reason = "has a config file that does not load", short = "config error" })
     end
   end
   table.sort(names)
   vim.lsp.enable(names, true)
+  problems.setup()
 end
 -- ── Utility commands ──────────────────────────────────────────────────────────
 local function setup_commands()

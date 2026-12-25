@@ -139,6 +139,7 @@ local function build_palette(opts, bufnr)
     line_count = first_color({ "@keyword", "Keyword" }, "fg") or t.keyword,
     bufnr = comment,
     progress = c_normal,
+    track = color.mix(normal_fg, normal_bg, 0.18),
     ruler_fill = c_normal,
     ruler_empty = nontext,
 
@@ -232,6 +233,7 @@ local function define_groups(p)
     -- ── Cursor / progress ───────────────────────────────────────────────────
     StatusLineCursor = { fg = p.fg, bg = p.bg_chip, bold = true },
     StatusLineProgress = { fg = p.progress, bg = p.bg, bold = true },
+    StatusLineProgressBar = { fg = p.progress, bg = p.track },
     StatusLineRulerFill = { fg = p.ruler_fill, bg = p.bg },
     StatusLineRulerEmpty = { fg = p.ruler_empty, bg = p.bg },
 
@@ -242,6 +244,12 @@ local function define_groups(p)
     StatusLinePaste = { fg = p.fg_on_accent, bg = p.paste, bold = true },
     StatusLineSpell = { fg = p.fg_on_accent, bg = p.spell_c, bold = true },
     StatusLineWrap = { fg = p.wrap_c, bg = p.bg },
+
+    -- ── What is going on, in the middle of the live style ───────────────────
+    StatusLineLiveMacro = { fg = p.diag_error, bg = p.bg_chip, bold = true },
+    StatusLineLiveSelect = { fg = p.visual, bg = p.bg_chip },
+    StatusLineLiveSearch = { fg = p.diag_warn, bg = p.bg_chip },
+    StatusLineLiveDebug = { fg = p.select, bg = p.bg_chip, bold = true },
 
     -- ── Inactive ────────────────────────────────────────────────────────────
     StatusLineInactive = { fg = p.fg_muted, bg = p.bg_dim },
@@ -263,13 +271,24 @@ end
 -- Public API
 -- ---------------------------------------------------------------------------
 
+local applied ---@type string|nil the accent the groups were made with
+
 --- (Re-)apply all highlight groups from the current colorscheme.
 --- Call once at startup and again on ColorScheme events.
 function M.setup(opts, bufnr)
+  applied = project_accent(bufnr) or ""
   local palette = build_palette(opts, bufnr)
   define_groups(palette)
   -- Expose built palette for inspection / debugging
   M._palette = palette
+end
+
+--- The same for another buffer: only its accent can differ, and between two
+--- files of one language it does not.
+function M.enter(opts, bufnr)
+  if (project_accent(bufnr) or "") ~= applied then
+    M.setup(opts, bufnr)
+  end
 end
 
 --- Return the %#GroupName# statusline escape string.

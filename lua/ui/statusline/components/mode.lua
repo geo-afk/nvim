@@ -66,6 +66,17 @@ local function get_mode_info()
   return modes[code] or { label = code:upper(), icon = "? ", hl = "StatusLineNormal" }
 end
 
+--- The mode in a letter or two: N, I, V, VL, VB.
+---@return string label, string group
+function M.short()
+  local info = get_mode_info()
+  local label = info.label:sub(1, 1)
+  if vim.startswith(info.label, "V·") or vim.startswith(info.label, "S·") then
+    label = label .. info.label:match("·(%w)")
+  end
+  return label, info.hl
+end
+
 function M.variants(ctx)
   local win_width = ctx.width or 100
   local info = get_mode_info()

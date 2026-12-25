@@ -146,6 +146,9 @@ M.GIT = {
   added = { nerd = "\u{f0fe}", unicode = "\u{002b}", ascii = "+" },
   changed = { nerd = "\u{f14b}", unicode = "\u{25cf}", ascii = "~" },
   removed = { nerd = "\u{f146}", unicode = "\u{2212}", ascii = "-" },
+  -- Commits the remote does not have, and those it has and this does not.
+  ahead = { nerd = "\u{f0aa}", unicode = "\u{2191}", ascii = "^" },
+  behind = { nerd = "\u{f0ab}", unicode = "\u{2193}", ascii = "v" },
   -- The gutter's own five, which are a different drawing of the same three
   -- facts: these are read a thousand at a time down the left edge of the
   -- file, so they are rules rather than icons. A bar at the left edge is a
