@@ -59,6 +59,13 @@ do -- names
   local long = file("a-folder-with-quite-a-long-name/index.ts")
   has("/index.ts", "a long folder must not cut the file's name off")
   tabline.close_buffer(long)
+  -- Zed Mono draws the dots two cells wide: nothing may stand in the second.
+  local wordy = file("user-registration-form.component.ts")
+  has("… ", "a long name is shortened")
+  local shown = drawn().str
+  ok(not shown:find("…[^ ]"), "no text right after the dots: " .. shown)
+  ok(shown:find("component.ts", 1, true), "and the end of the name is kept: " .. shown)
+  tabline.close_buffer(wordy)
   local percent = file("100%done.txt")
   has("100%done.txt", "a percent sign is text")
   tabline.close_buffer(percent)

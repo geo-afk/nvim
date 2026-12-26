@@ -263,7 +263,7 @@ local function middle(win, buf, panel, now, room)
     if out.width > 0 then
       out.add("StatusLineSep", (" %s "):format(glyphs.get("buffer.more_right")))
     end
-    out.add(i == #around and "StatusLineFilePath" or "StatusLineLSPName", text.truncate(part.name, 32))
+    out.add(i == #around and "StatusLineFilePath" or "StatusLineLSPName", text.elide_middle(part.name, 32))
     if part.kind == "function" then
       out.add("StatusLineLSPName", "()")
     end

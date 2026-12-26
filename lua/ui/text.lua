@@ -266,7 +266,12 @@ function M.truncate(s, cells, ellipsis)
   return M.pad_right(kept .. ellipsis, cells, ' ', used + marker_width)
 end
 
---- Cut `s` to at most `cells` by taking out its middle: `penpot-…frontend-1`.
+--- An ellipsis with text right after it. The blank is part of it: some fonts
+--- (Zed Mono) draw the three dots two cells wide, over whatever is in the
+--- second. `truncate` needs none, what follows its result being a gap.
+local ELLIPSIS = '… '
+
+--- Cut `s` to at most `cells` by taking out its middle: `penpot-… frontend-1`.
 ---
 --- For names that share a start and differ at the end — containers of one
 --- project, files of one series — where `truncate` would leave every row
@@ -279,8 +284,9 @@ function M.elide_middle(s, cells)
   s = tostring(s or '')
   cells = math.floor(tonumber(cells) or 0)
   if M.width(s) <= cells then return s end
-  if cells <= 2 then return (take(s, math.max(0, cells))) end
-  local room = cells - 1
+  local marker = M.width(ELLIPSIS)
+  if cells <= marker + 1 then return (take(s, math.max(0, cells))) end
+  local room = cells - marker
   local tail_cells = math.ceil(room * 0.6)
   local head = take(s, room - tail_cells)
   local chars, used, start = M.characters(s), 0, #s + 1
@@ -289,11 +295,11 @@ function M.elide_middle(s, cells)
     used = used + chars[index][3]
     start = chars[index][1]
   end
-  return head .. '…' .. s:sub(start)
+  return head .. ELLIPSIS .. s:sub(start)
 end
 
 --- A path cut to at most `cells` from its *start*, at a directory, marked
---- with `…/`: `…/lua/vim/lsp/protocol.lua`.
+--- with `… /`: `… /lua/vim/lsp/protocol.lua`.
 ---
 --- `truncate` cuts at the end, and the end of a path is the file — the part
 --- that says where. A path whose last part alone does not fit is returned
@@ -305,7 +311,7 @@ end
 function M.elide_path(path, cells)
   path = tostring(path or '')
   if M.width(path) <= cells then return path end
-  local marker = '\u{2026}/'
+  local marker = ELLIPSIS .. '/'
   local room = cells - M.width(marker)
   local from = 1
   while true do
