@@ -23,6 +23,7 @@ local function normalize(data)
   data.version = 1
   data.pinned = type(data.pinned) == "table" and data.pinned or {}
   data.recent = type(data.recent) == "table" and data.recent or {}
+  data.roots = type(data.roots) == "table" and data.roots or {} -- project → root chosen for it
   return data
 end
 
@@ -221,6 +222,28 @@ function M.remove(raw)
   data.recent = filter(data.recent)
   M.save(data)
   return true
+end
+
+local function root_key(project)
+  -- Windows does not tell folders apart by case.
+  return fn.has("win32") == 1 and project:lower() or project
+end
+
+---@param project string normalised path
+---@return string|nil root the one the user chose for `project`
+function M.get_root(project)
+  local root = M.load().roots[root_key(project)]
+  return type(root) == "string" and root or nil
+end
+
+---@param project string normalised path
+---@param root string normalised path
+function M.set_root(project, root)
+  local data = M.load()
+  if data.roots[root_key(project)] ~= root then
+    data.roots[root_key(project)] = root
+    M.save(data)
+  end
 end
 
 function M.exists(raw)

@@ -261,6 +261,8 @@ A custom file explorer with Git status, project pinning, and filesystem watching
   | `p`, `<C-f>`, `<C-b>` | Preview, and scroll it |
   | `S` | Sort by name, type, modified or size (the last two show the value) |
 
+- The root you set (`+`, `-`, `=`, `:Explorer <dir>` or the project switcher) is kept
+  for the project Neovim was started in, and is there again after a restart.
 - Each level has its own colour, shared by a folder and the line below it
   (`level_colors`; change the groups `ExplorerLevel1`–`3` and `ExplorerGuide1`–`3`).
 - Scrolled into a long folder, the folders it is in stay pinned at the top, at most

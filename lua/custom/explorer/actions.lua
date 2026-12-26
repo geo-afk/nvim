@@ -579,7 +579,7 @@ function A.go_up()
   local old = S.root
   -- switch_root restarts the watcher, records the recent root, refreshes the
   -- git repo cache, winbar and accent.  Keep the old root expanded.
-  require("custom.explorer").switch_root(up, { keep_open_dirs = true, browse = true })
+  require("custom.explorer").switch_root(up, { keep_open_dirs = true, browse = true, remember = true })
   S.open_dirs[old] = true
   S._reveal_target = old -- the folder just left, once the new tree is built
   render.render()
@@ -602,7 +602,7 @@ function A.root_here()
     return
   end
   local keep = item and not item.is_dir and item.path or nil
-  require("custom.explorer").switch_root(dir, { keep_open_dirs = true, browse = true })
+  require("custom.explorer").switch_root(dir, { keep_open_dirs = true, browse = true, remember = true })
   S._reveal_target = keep
   render.render()
   git.fetch()
@@ -644,7 +644,7 @@ function A.reset_view()
       S.open_dirs[path] = nil
     end
   end
-  require("custom.explorer").switch_root(home, { keep_open_dirs = true })
+  require("custom.explorer").switch_root(home, { keep_open_dirs = true, remember = true })
   local win = target_win()
   local name = win and api.nvim_buf_get_name(api.nvim_win_get_buf(win)) or ""
   local open_file = name ~= "" and tree.norm(fn.fnamemodify(name, ":p")) or nil

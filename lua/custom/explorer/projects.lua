@@ -396,7 +396,7 @@ function M.open()
       store.push_recent(fn.getcwd())
       vim.schedule(function()
         pcall(api.nvim_set_current_dir, p.path)
-        require("custom.explorer").open({ root = p.path })
+        require("custom.explorer").open({ root = p.path, remember = true })
       end)
     end,
     keys = {

@@ -34,6 +34,7 @@ $suites = @(
   "tests/explorer_edit_spec.lua"
   "tests/explorer_features_spec.lua"
   "tests/explorer_look_spec.lua"
+  "tests/explorer_root_spec.lua"
   "tests/angular_lsp_spec.lua"
   "tests/java_config_spec.lua"
   "tests/spring_build_spec.lua"

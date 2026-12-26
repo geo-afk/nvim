@@ -44,6 +44,13 @@ local ROOT_MARKERS = {
   ".sln",
 }
 
+-- Tried when none of the above is found, in this order: the wrapper and the
+-- settings sit at the top of a build, a pom.xml in each of its modules too.
+local BUILD_MARKERS = {
+  { "mvnw", "gradlew", "settings.gradle", "settings.gradle.kts" },
+  { "pom.xml", "build.gradle", "build.gradle.kts" },
+}
+
 local function find_project_root(path)
   path = path or api.nvim_buf_get_name(0)
   if path == "" or path:match("^explorer://") then
@@ -56,20 +63,27 @@ local function find_project_root(path)
     path = tree.parent(path)
   end
 
-  local root = vim.fs.root(path, ROOT_MARKERS)
-  if root then
-    root = tree.norm(root)
-    -- Safety check: don't default to the home directory if it happens to have a marker
-    local home = tree.norm(fn.expand("~"))
-    if root == home and path ~= home then
-      -- If the only marker found is at HOME, and we are not in HOME,
-      -- just use the immediate directory instead of the entire user folder.
-      return path
+  -- A marker in the home directory does not make all of it a project.
+  local home = tree.norm(fn.expand("~"))
+  for _, markers in ipairs({ ROOT_MARKERS, BUILD_MARKERS[1], BUILD_MARKERS[2] }) do
+    local root = vim.fs.root(path, markers)
+    root = root and tree.norm(root)
+    if root and (root ~= home or path == home) then
+      return root
     end
-    return root
   end
 
+  -- No marker: the folder Neovim works in, rather than the file's own.
+  local cwd = tree.norm(fn.getcwd())
+  if cwd ~= home and not tree.is_top(cwd) and tree.within(path, cwd) then
+    return cwd
+  end
   return path
+end
+
+---The project Neovim works in: what a chosen root is remembered for.
+local function current_project()
+  return find_project_root(tree.norm(fn.getcwd()))
 end
 
 local function is_regular_edit_window(winid)
@@ -337,10 +351,14 @@ end
 --
 -- opts.browse          looking around: the project to come back to stays
 -- opts.keep_open_dirs  keep S.open_dirs (go_up wants the old root expanded)
+-- opts.remember        the user chose this root: come back to it next time
 local function switch_root(new_root, opts)
   opts = opts or {}
   new_root = tree.norm(fn.fnamemodify(new_root, ":p"))
   local old_root = S.root
+  if opts.remember then
+    store.set_root(current_project(), new_root)
+  end
   if not opts.browse then
     S.home_root = new_root
   end
@@ -378,6 +396,23 @@ local function switch_root(new_root, opts)
 end
 
 M.switch_root = switch_root
+
+---The root the user chose for this project, when it is one to show `path`
+---with: `path` is inside it, or elsewhere in the same project.
+---@return string|nil root
+---@return string|nil project
+local function chosen_root(path)
+  local project = current_project()
+  local root = store.get_root(project)
+  root = root and tree.norm(root)
+  if not root or fn.isdirectory(root) ~= 1 then
+    return nil
+  end
+  local broad = tree.is_top(project) or project == tree.norm(fn.expand("~"))
+  if path == project or tree.within(path, root) or (not broad and tree.within(path, project)) then
+    return root, project
+  end
+end
 
 ---The root to show `path` in: the project already open when it is in there,
 ---else the one its markers point to.
@@ -510,24 +545,38 @@ function M.open(opts)
   -- We re-detect if:
   -- 1. No root is currently set.
   -- 2. The current root directory no longer exists on disk.
-  -- 3. The current buffer is outside the existing root (and is a real file).
+  -- 3. The file being edited is outside the existing root.
+  -- A root the user chose for this project comes before a detected one.
   --
   -- We intentionally do NOT re-detect just because the explorer window was
   -- closed (toggled off) — the root should be sticky across toggle cycles.
   -- If the user was working in a Go project and closes/reopens the explorer,
   -- we should stay at the project root, not fall back to the current file's
   -- directory.
-  local current_buf_path = tree.norm(fn.fnamemodify(api.nvim_buf_get_name(0), ":p"))
-  local in_root = S.root and tree.within(current_buf_path, S.root)
+  local target_win = is_regular_edit_window(cw) and cw or M.get_edit_win()
+  local name = target_win and api.nvim_buf_get_name(api.nvim_win_get_buf(target_win)) or ""
+  local has_file = name ~= "" and not name:match("^%a[%w+.-]+://")
+  local file_path = tree.norm(has_file and fn.fnamemodify(name, ":p") or fn.getcwd())
+  local in_root = S.root and tree.within(file_path, S.root)
   local root_exists = S.root and fn.isdirectory(S.root) == 1
   local needs_redetect = not S.root
     or not root_exists
-    or (current_buf_path ~= "" and not current_buf_path:match("^explorer://") and not in_root)
+    or (has_file and not in_root)
 
-  local requested_root = opts.root or (not needs_redetect and S.root) or root_for(current_buf_path)
+  local chosen, project
+  if not opts.root and needs_redetect then
+    chosen, project = chosen_root(file_path)
+  end
+  if chosen and not S.home_root then
+    S.home_root = project -- what "=" goes back to
+  end
+  local requested_root = opts.root or (not needs_redetect and S.root) or chosen or root_for(file_path)
   local new_root = tree.norm(fn.fnamemodify(requested_root, ":p"))
   -- Reopening on a root that was only being looked at is not choosing it.
-  local root_changed = switch_root(new_root, { browse = not opts.root and new_root == S.root and S.home_root ~= nil })
+  local root_changed = switch_root(new_root, {
+    browse = chosen ~= nil or (not opts.root and new_root == S.root and S.home_root ~= nil),
+    remember = opts.remember,
+  })
 
   -- Seed the active-buffer path so the indicator appears on first paint.
   do
@@ -568,17 +617,10 @@ function M.open(opts)
   watch_start()
 
   -- Identify the file from the active edit window and reveal it.
-  local target_win = is_regular_edit_window(cw) and cw or M.get_edit_win()
-  local src_buf = target_win and api.nvim_win_get_buf(target_win) or 0
-  local name = api.nvim_buf_get_name(src_buf)
-  -- An unnamed buffer has nothing to reveal (fnamemodify would turn "" into
-  -- the cwd and reveal() would switch roots).  With an explicit root, only
-  -- reveal files inside it so the requested root is kept.
-  if name ~= "" and not name:match("^%a+://") then
-    local path = tree.norm(fn.fnamemodify(name, ":p"))
-    if not opts.root or path_is_within(path, S.root) then
-      M.reveal(path)
-    end
+  -- Only inside the root: reveal() would switch away from a requested or
+  -- chosen one.
+  if has_file and path_is_within(file_path, S.root) then
+    M.reveal(file_path)
   end
 
   api.nvim_set_current_win(S.win)
@@ -740,7 +782,8 @@ function M.setup(opts)
   diag.setup()
 
   nvim_utils.command("Explorer", function(a)
-    M.toggle({ root = a.args ~= "" and a.args or nil })
+    local root = a.args ~= "" and a.args or nil
+    M.toggle({ root = root, remember = root ~= nil })
   end, { nargs = "?", complete = "dir", desc = "Toggle file explorer" })
 
   nvim_utils.command("ExplorerReveal", function()
