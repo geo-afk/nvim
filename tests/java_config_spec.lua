@@ -200,4 +200,24 @@ if sb_paths.ls_path and #sb_paths.bundles > 0 then
   assert_ok(bundle_set["jdt-ls-extension.jar"], "jdtls bundles should include Spring Boot jdt-ls-extension.jar")
 end
 
+-- 9. A jar jdtls has itself is not given to it a second time
+if jdtls_paths.jdtls_dir then
+  for _, jar in ipairs(jdtls_paths.bundles) do
+    local own = vim.fs.joinpath(jdtls_paths.jdtls_dir, "plugins", vim.fs.basename(jar))
+    assert_ok(vim.uv.fs_stat(own) == nil, "jdtls has this bundle already: " .. jar)
+  end
+end
+
+-- 10. Quitting gives jdtls time to save its workspace
+local workspace_dir, scratch = java_utils.workspace_dir, vim.fn.tempname()
+java_utils.workspace_dir = function()
+  return scratch
+end
+local built = jdtls_cfg.build_config({ bufnr = 0, jdtls = {} })
+java_utils.workspace_dir = workspace_dir
+vim.fn.delete(scratch, "rf")
+if built then
+  assert_ok(type(built.exit_timeout) == "number" and built.exit_timeout > 0, "jdtls should be waited for on exit")
+end
+
 print("Java config tests passed")

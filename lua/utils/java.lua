@@ -393,13 +393,22 @@ function M.get_jdtls_paths()
   local bundles = {}
   local seen_bundles = {}
 
+  -- java-test ships jars jdtls may have itself, such as org.objectweb.asm. The
+  -- same version twice makes jdtls report that its extensions failed to load.
+  local own_jars = {}
+  if jdtls_dir then
+    for _, jar in ipairs(vim.fn.glob(vim.fs.joinpath(jdtls_dir, "plugins", "*.jar"), false, true)) do
+      own_jars[vim.fs.basename(vim.fs.normalize(jar))] = true
+    end
+  end
+
   local function add_bundle(jar)
     if not jar or jar == "" then
       return
     end
     local norm = vim.fs.normalize(jar)
     local fname = vim.fs.basename(norm)
-    if EXCLUDED_TEST_JARS[fname] or seen_bundles[norm] then
+    if EXCLUDED_TEST_JARS[fname] or own_jars[fname] or seen_bundles[norm] then
       return
     end
     seen_bundles[norm] = true

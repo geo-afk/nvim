@@ -337,6 +337,11 @@ function M.build_config(opts)
     flags = {
       allow_incremental_sync = true,
     },
+    -- Neovim does not wait for servers when it quits, and on Windows they end
+    -- with it: jdtls was cut off while saving its workspace, and the next start
+    -- had to repair it. It takes about a second, and six were seen after such a
+    -- repair; this is the most it may take, in ms.
+    exit_timeout = 15000,
     handlers = {},
   }
 
