@@ -392,6 +392,7 @@ function M.setup()
   setup_attach()
   setup_commands()
   setup_handler_guards()
+  require("utils.lsp_watch").setup()
 
   -- Initialize custom LSP enhancements
   pcall(function()
