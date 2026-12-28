@@ -218,6 +218,10 @@ java_utils.workspace_dir = workspace_dir
 vim.fn.delete(scratch, "rf")
 if built then
   assert_ok(type(built.exit_timeout) == "number" and built.exit_timeout > 0, "jdtls should be waited for on exit")
+  assert_ok(
+    vim.tbl_contains(built.cmd, "-Dmaven.build.cache.enabled=false"),
+    "the Maven build cache should be off in jdtls: without a .mvn folder it stops the import"
+  )
 end
 
 print("Java config tests passed")

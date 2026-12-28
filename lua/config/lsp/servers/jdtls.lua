@@ -254,6 +254,11 @@ function M.build_config(opts)
     "-Declipse.product=org.eclipse.jdt.ls.core.product",
     "-Dlog.protocol=true",
     "-Dlog.level=ALL",
+    -- maven-build-cache-extension looks for the .mvn folder of the project, and in
+    -- jdtls's own Maven it throws when there is none: the project is not imported
+    -- ("<artifactId> does not exist"). jdtls has no use for that cache. Builds in
+    -- a terminal are not touched.
+    "-Dmaven.build.cache.enabled=false",
     "-Xmx2g",
     "--add-modules=ALL-SYSTEM",
     "--add-opens",
