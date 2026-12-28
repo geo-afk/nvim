@@ -272,7 +272,7 @@ end
 --- Start (or join) the Spring server for `buffer`, when it is a Spring
 --- project's Java or configuration file.
 --- @param buffer integer|nil
---- @return integer|nil  the client id
+--- @return integer|nil  the client id; nil also while Java is still looked for
 function M.attach(buffer)
   buffer = buffer or vim.api.nvim_get_current_buf()
   if not vim.api.nvim_buf_is_valid(buffer) or vim.bo[buffer].buftype ~= "" then return nil end
@@ -283,13 +283,18 @@ function M.attach(buffer)
 
   local package_info, why = M.installed()
   if not package_info then return notify(why, L.WARN, "missing") end
+  local runtime = require("ported.java.runtime")
+  if not runtime.ready() then
+    runtime.prepare(function() M.attach(buffer) end)
+    return nil
+  end
   local executable = java()
   if not executable then
     return notify(("Spring Boot Tools needs Java %d or newer, and none was found"):format(launch.JAVA_MINIMUM), L.WARN, "java")
   end
 
   local options = vim.g.spring_tools or {}
-  return vim.lsp.start({
+  local config = {
     name = M.NAME,
     cmd = launch.cmd(executable, package_info.jar, options),
     root_dir = root,
@@ -310,7 +315,8 @@ function M.attach(buffer)
         if owner == client_id then callbacks[callback] = nil end
       end
     end,
-  }, { bufnr = buffer })
+  }
+  return require("utils.lsp_priority").low(function() return vim.lsp.start(config, { bufnr = buffer }) end)
 end
 
 -- ---------------------------------------------------------------------------

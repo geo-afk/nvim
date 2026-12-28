@@ -179,6 +179,26 @@ function M.load(mod, opts)
   return true
 end
 
+--- `mod` and what it depends on that is not loaded yet, in the order to load
+--- them: for a queue that takes one step at a time.
+---@param mod string
+---@return string[]
+function M.steps(mod)
+  local out, seen = {}, {}
+  local function visit(name)
+    if seen[name] or modules.is_loaded(name) then
+      return
+    end
+    seen[name] = true
+    for _, dep in ipairs(deps_mod.get_direct(name)) do
+      visit(dep)
+    end
+    out[#out + 1] = name
+  end
+  visit(mod)
+  return out
+end
+
 -- ── Public: batch load in dependency order ────────────────────────────────────
 
 ---@param mod_list string[]

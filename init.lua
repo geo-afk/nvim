@@ -401,6 +401,7 @@ loader.register({
   {
     mod = "ported.java.setup",
     ft = { "java", "kotlin", "groovy", "xml", "yaml", "jproperties" },
+    paced = true,
     cmd = {
       "JavaNewType",
       "JavaCerts",

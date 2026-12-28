@@ -180,13 +180,8 @@ do
   end
 
   local function probe()
-    local candidates = {}
-    for _, name in ipairs({ "python3", "python" }) do
-      local exe = fn.exepath(name)
-      if exe ~= "" then
-        candidates[#candidates + 1] = exe
-      end
-    end
+    -- By name, and it says itself where it is: exepath() blocks for 80 ms each.
+    local candidates = { "python3", "python" }
     local function write(state, exe)
       pcall(function()
         local out = assert(io.open(cache, "w"))
@@ -200,13 +195,17 @@ do
         write("none")
         return
       end
-      vim.system({ exe, "-c", "import pynvim" }, { timeout = 10000 }, function(res)
-        if res.code == 0 then
-          write("ok", exe)
+      local code = "import pynvim, sys; sys.stdout.write(sys.executable)"
+      local started = pcall(vim.system, { exe, "-c", code }, { timeout = 10000 }, function(res)
+        if res.code == 0 and res.stdout ~= "" then
+          write("ok", res.stdout)
         else
           try(i + 1)
         end
       end)
+      if not started then
+        try(i + 1)
+      end
     end
     try(1)
   end

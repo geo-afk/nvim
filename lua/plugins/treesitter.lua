@@ -148,12 +148,24 @@ end
 -- On Windows the tree-sitter CLI defaults to MSVC (cl.exe). When that isn't on
 -- PATH (no VS dev shell), fall back to a GNU-style compiler so `tree-sitter
 -- build` can still compile parsers. An explicit $CC always wins.
-if vim.fn.has("win32") == 1 and (vim.env.CC == nil or vim.env.CC == "") and vim.fn.executable("cl") == 0 then
-  for _, cc in ipairs({ "gcc", "clang" }) do
-    if vim.fn.executable(cc) == 1 then
-      vim.env.CC = cc
-      break
+-- Looking for a program that is not there walks the whole PATH (90 ms, before
+-- the file is drawn), so the answer is kept for as long as PATH stays the same.
+if vim.fn.has("win32") == 1 and (vim.env.CC == nil or vim.env.CC == "") then
+  local cache = vim.fs.joinpath(vim.fn.stdpath("cache"), "treesitter-cc")
+  local key = vim.fn.sha256(vim.env.PATH or "")
+  local ok, lines = pcall(vim.fn.readfile, cache)
+  local cc = ok and lines[1] == key and lines[2] or nil
+  if not cc then
+    cc = ""
+    if vim.fn.executable("cl") == 0 then
+      cc = vim.iter({ "gcc", "clang" }):find(function(name)
+        return vim.fn.executable(name) == 1
+      end) or ""
     end
+    pcall(vim.fn.writefile, { key, cc }, cache)
+  end
+  if cc ~= "" then
+    vim.env.CC = cc
   end
 end
 

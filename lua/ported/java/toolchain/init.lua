@@ -71,13 +71,23 @@ end
 
 --- What mise pins for `root`, or nil (no mise, no java configured, or mise
 --- could not answer — said once).
+local MISE_PIN = { "ls", "--current", "--json", "java" }
+
+--- What mise said about a root when M.prepare asked, until M.for_root uses it.
+local answers = {}
+
 local function mise_pin(root)
   local mise = vim.fn.exepath("mise")
   if mise == "" then return nil end
-  local ok, result = pcall(function()
-    return vim.system({ mise, "ls", "--current", "--json", "java" }, { cwd = root, text = true }):wait(5000)
-  end)
-  if not ok then return nil end
+  local result = answers[root]
+  answers[root] = nil
+  if not result then
+    local ok
+    ok, result = pcall(function()
+      return vim.system(vim.list_extend({ mise }, MISE_PIN), { cwd = root, text = true }):wait(5000)
+    end)
+    if not ok then return nil end
+  end
   if result.code ~= 0 then
     local said = vim.trim(result.stderr or ""):match("[^\n]+") or ("exit " .. result.code)
     warn_once("mise:" .. root, ("mise could not say which Java %s uses: %s"):format(vim.fs.basename(root), said))
@@ -118,9 +128,28 @@ function M.for_root(root)
   return choice, problem
 end
 
+--- Call `done` once M.for_root(root) and M.jdtls can answer without waiting
+--- for another program: mise is asked in the background here.
+--- @param root string|nil  the project's directory
+--- @param done fun()
+function M.prepare(root, done)
+  require("ported.java.runtime").prepare(function()
+    root = root and M.root(root)
+    local mise = root and vim.fn.exepath("mise") or ""
+    if mise == "" or (cache[root] and cache[root].stamp == stamp(root)) then return done() end
+    local ok = pcall(vim.system, vim.list_extend({ mise }, MISE_PIN), { cwd = root, text = true, timeout = 5000 }, function(result)
+      vim.schedule(function()
+        answers[root] = result
+        done()
+      end)
+    end)
+    if not ok then done() end
+  end)
+end
+
 --- Forget every decision (after an install).
 function M.reset()
-  cache = {}
+  cache, answers = {}, {}
   require("ported.java.runtime").reset()
 end
 

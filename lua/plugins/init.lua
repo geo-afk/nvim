@@ -222,6 +222,7 @@ loader.register({
   {
     mod = "plugins.spring-boot",
     ft = { "java", "yaml", "jproperties" },
+    paced = true,
     cmd = { "SpringBoot", "SpringSymbols", "SpringStructure" },
     deps = { "config.lsp", "plugins.completion", "plugins.which-key" },
     keys = {
@@ -238,6 +239,7 @@ loader.register({
   {
     mod = "plugins.jdtls",
     ft = "java",
+    paced = true, -- with what it depends on, two seconds before a file was drawn
     cmd = { "JavaInfo" },
     deps = { "config.lsp", "plugins.completion", "plugins.dap", "plugins.which-key", "plugins.spring-boot" },
     keys = {

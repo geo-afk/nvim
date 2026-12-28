@@ -16,8 +16,28 @@ local server_builder = require("config.lsp.servers.jdtls")
 local java_utils = require("utils.java")
 local warned_missing = false
 
-local function attach_java(bufnr)
-  if not vim.api.nvim_buf_is_valid(bufnr) or vim.bo[bufnr].filetype ~= "java" then
+local function wanted(bufnr)
+  return vim.api.nvim_buf_is_valid(bufnr) and vim.api.nvim_buf_is_loaded(bufnr) and vim.bo[bufnr].filetype == "java"
+end
+
+---The jdtls that serves `root` already, if there is one.
+local function running(root)
+  for _, client in ipairs(vim.lsp.get_clients({ name = "jdtls", _uninitialized = true })) do
+    if client.root_dir == root and not client:is_stopped() then
+      return client
+    end
+  end
+end
+
+local function start(bufnr, root)
+  if not wanted(bufnr) then
+    return
+  end
+  -- Working out the configuration takes ~200 ms, and is for starting jdtls:
+  -- the next file of a project joins the one that runs.
+  local client = running(root)
+  if client then
+    vim.lsp.buf_attach_client(bufnr, client.id)
     return
   end
 
@@ -36,7 +56,27 @@ local function attach_java(bufnr)
     return
   end
 
-  jdtls.start_or_attach(config)
+  -- The file it was asked for: another may be in front by now.
+  require("utils.lsp_priority").low(function()
+    return jdtls.start_or_attach(config, nil, { bufnr = bufnr })
+  end)
+end
+
+local function attach_java(bufnr)
+  if not wanted(bufnr) or not vim.startswith(vim.uri_from_bufnr(bufnr), "file://") then
+    return
+  end
+  local root = java_utils.find_root(bufnr)
+  if running(root) then
+    return start(bufnr, root)
+  end
+  local ok, toolchain = pcall(require, "ported.java.toolchain")
+  if not ok then
+    return start(bufnr, root)
+  end
+  toolchain.prepare(root, function()
+    start(bufnr, root)
+  end)
 end
 
 local group = vim.api.nvim_create_augroup("NvimJdtlsAttach", { clear = true })

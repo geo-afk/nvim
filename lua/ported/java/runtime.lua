@@ -49,6 +49,14 @@ end
 --- @return integer|nil
 function M.version(executable)
   if type(executable) ~= "string" or executable == "" then return nil end
+  -- A JDK says it in its `release` file, which costs no JVM start.
+  local release = io.open(vim.fs.joinpath(vim.fs.dirname(vim.fs.dirname(executable)), "release"), "r")
+  if release then
+    local said = (release:read("*a") or ""):match('JAVA_VERSION="([%d.]+)')
+    release:close()
+    local major = said and tonumber(said:match("^1%.(%d+)") or said:match("^(%d+)"))
+    if major then return major end
+  end
   local key = identity(executable)
   local known = key and shared().peek(NAMESPACE, key)
   if type(known) == "table" and type(known.major) == "number" then return known.major end
@@ -104,6 +112,10 @@ function M.mise_version(home)
   return real:sub(#installs + 2):match("^[^/]+")
 end
 
+--- What `mise which java` said, asked ahead of time by M.prepare: the path,
+--- or false when it had none.
+local mise_java
+
 local function discover()
   local candidates = {}
 
@@ -112,8 +124,11 @@ local function discover()
   end
 
   if vim.fn.executable("mise") == 1 then
-    local mise = vim.fn.system({ "mise", "which", "java" }):gsub("%s+$", "")
-    if vim.v.shell_error == 0 then add(candidates, mise) end
+    if mise_java == nil then
+      local mise = vim.fn.system({ "mise", "which", "java" }):gsub("%s+$", "")
+      mise_java = vim.v.shell_error == 0 and mise
+    end
+    if mise_java then add(candidates, mise_java) end
   end
 
   -- Every JDK mise installed, not only the one this directory pins. A project
@@ -140,6 +155,30 @@ local function discover()
     return a.major > b.major
   end)
   return candidates
+end
+
+--- Whether the JDKs can be listed without waiting for mise.
+---@return boolean
+function M.ready()
+  return discovered ~= nil or mise_java ~= nil or vim.fn.executable("mise") ~= 1
+end
+
+--- Call `done` once the JDKs can be listed without waiting for mise: at once
+--- when they are known, else after it answered in the background.
+---@param done fun()
+function M.prepare(done)
+  if M.ready() then return done() end
+  local ok = pcall(vim.system, { "mise", "which", "java" }, { text = true, timeout = 5000 }, function(result)
+    vim.schedule(function()
+      local path = vim.trim(result.stdout or "")
+      mise_java = result.code == 0 and path ~= "" and path
+      done()
+    end)
+  end)
+  if not ok then
+    mise_java = false
+    done()
+  end
 end
 
 --- Return the newest Java executable available on this machine.
@@ -254,7 +293,7 @@ end
 --- The versions in `kv` stay: each belongs to one binary, and a changed
 --- binary is already a different key.
 function M.reset()
-  discovered = nil
+  discovered, mise_java = nil, nil
   require("utils.java").detect_jdks(true)
 end
 

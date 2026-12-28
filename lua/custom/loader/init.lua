@@ -249,13 +249,18 @@ function M.bootstrap()
   if #deferred > 0 or #idle > 0 then
     local function on_vimenter()
       if #deferred > 0 then
-        -- One queue item per module: each loads in its own tick (core.load
-        -- resolves dependencies itself, and errors are contained per item).
+        -- One queue item per module, its dependencies included: each loads in
+        -- its own tick, and errors are contained per item.
+        local queued = {}
         for _, mod in ipairs(deferred) do
-          local m = mod
-          scheduler.schedule_deferred(function()
-            core.load(m, { trigger = "deferred" })
-          end)
+          for _, m in ipairs(core.steps(mod)) do
+            if not queued[m] then
+              queued[m] = true
+              scheduler.schedule_deferred(function()
+                core.load(m, { trigger = m == mod and "deferred" or "dependency" })
+              end)
+            end
+          end
         end
         scheduler.flush_deferred()
         -- Idle setup and User LoaderDeferredDone follow when the queue drains.

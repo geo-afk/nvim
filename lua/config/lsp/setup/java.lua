@@ -10,8 +10,7 @@ local function setup_dap_once(client)
   end
   client._java_dap_configured = true
 
-  local paths = require("utils.java").get_jdtls_paths()
-  if not paths.has_debug then
+  if not require("utils.java").get_mason_pkg_dir("java-debug-adapter") then
     return
   end
 

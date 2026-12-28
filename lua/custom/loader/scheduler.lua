@@ -77,6 +77,31 @@ function M.schedule_immediate(fn)
   end)
 end
 
+local _paced = {}
+local _paced_running = false
+
+local function paced_step()
+  local fn = table.remove(_paced, 1)
+  if not fn then
+    _paced_running = false
+    return
+  end
+  safe_call(fn, "paced")
+  vim.defer_fn(paced_step, 1)
+end
+
+--- Run `fn` soon, after the others that were queued this way. Each one is
+--- followed by a turn of the event loop, so the screen is drawn and keys are
+--- answered in between. vim.schedule does not do that: what a scheduled
+--- function schedules runs before the next redraw.
+function M.schedule_paced(fn)
+  _paced[#_paced + 1] = fn
+  if not _paced_running then
+    _paced_running = true
+    vim.defer_fn(paced_step, 1)
+  end
+end
+
 --- Run `fn` after VimEnter + defer_timeout ms.
 --- Call M.flush_deferred() from VimEnter to arm the timer.
 function M.schedule_deferred(fn)
@@ -109,7 +134,7 @@ function M.flush_deferred()
       if type(fn) == "function" then
         safe_call(fn, "deferred")
       end
-      vim.schedule(step)
+      vim.defer_fn(step, 1) -- not vim.schedule: see schedule_paced
       return
     end
     _deferred_armed = false

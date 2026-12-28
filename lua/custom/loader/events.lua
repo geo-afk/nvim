@@ -42,6 +42,25 @@ local function load_after_enter(mod, trigger)
   _after_enter[#_after_enter + 1] = { mod = mod, trigger = trigger }
 end
 
+--- Load `mod` (spec.paced) once the file that asked for it is on the screen,
+--- its dependencies first, and one module per turn of the event loop.
+local function load_paced(mod, trigger)
+  local core = require("custom.loader.core")
+  local scheduler = require("custom.loader.scheduler")
+  local function start()
+    for _, name in ipairs(core.steps(mod)) do
+      scheduler.schedule_paced(function()
+        core.load(name, { trigger = name == mod and trigger .. " (paced)" or "dependency" })
+      end)
+    end
+  end
+  if vim.v.vim_did_enter == 1 then
+    start()
+  else
+    vim.api.nvim_create_autocmd("VimEnter", { once = true, callback = vim.schedule_wrap(start) })
+  end
+end
+
 -- ── Internal ──────────────────────────────────────────────────────────────────
 
 local function group_key(events, pattern)
@@ -92,7 +111,9 @@ local function make_group(events, pattern)
       local retry = {}
       for _, mod in ipairs(group.mods) do
         local spec = modules.get(mod)
-        if spec and spec.after_enter and vim.v.vim_did_enter == 0 then
+        if spec and spec.paced then
+          load_paced(mod, ev.event)
+        elseif spec and spec.after_enter and vim.v.vim_did_enter == 0 then
           load_after_enter(mod, ev.event)
         else
           core.load(mod, { trigger = ev.event })

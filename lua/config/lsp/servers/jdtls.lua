@@ -113,7 +113,17 @@ M.settings = {
 
 local cleared_config_areas = {}
 
-local function detect_local_gradle_home()
+local GRADLE_FILES = { "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts" }
+
+---@param root_dir string
+local function detect_local_gradle_home(root_dir)
+  -- Looking for a gradle that is not there walks the whole PATH (80 ms).
+  local uses_gradle = vim.iter(GRADLE_FILES):any(function(name)
+    return vim.uv.fs_stat(vim.fs.joinpath(root_dir, name)) ~= nil
+  end)
+  if not uses_gradle then
+    return nil, nil
+  end
   local ok_g, gradle = pcall(require, "ported.java.gradle")
   if not ok_g then
     return nil, nil
@@ -298,7 +308,7 @@ function M.build_config(opts)
   settings.java.configuration.runtimes = java_utils.get_runtimes()
 
   -- Fallback Gradle home for wrapper-less projects.
-  local gradle_home, gradle_mod = detect_local_gradle_home()
+  local gradle_home, gradle_mod = detect_local_gradle_home(root_dir)
   local gradle_settings = (gradle_home and gradle_mod) and gradle_mod.settings(gradle_home) or nil
   if gradle_settings then
     settings = vim.tbl_deep_extend("force", settings, gradle_settings)

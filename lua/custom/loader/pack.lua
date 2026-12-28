@@ -33,7 +33,9 @@ local M = {}
 
 local FORMAT = 1
 local REBUILD_DELAY_MS = 2000
-local REBUILD_BATCH = 25
+local REBUILD_SLICE_MS = 5 -- of work at a time, so that keys are still answered
+local REBUILD_PAUSE_MS = 15
+local MAX_ENTRIES = 1200
 
 local S = {
   enabled = false,
@@ -44,6 +46,7 @@ local S = {
   stale = 0,
   served = {}, -- names served from the pack this start
   requested = {}, -- names that reached the hook (candidates for packing)
+  unpackable = {}, -- names the last rebuild could not pack: not a reason for another
   finished = false,
 }
 
@@ -101,6 +104,9 @@ local function load_pack()
     index[e.name] = e
   end
   S.index, S.data, S.base = index, data, nl2 + hlen
+  for _, name in ipairs(header.unpackable or {}) do
+    S.unpackable[name] = true
+  end
 end
 
 -- ── Serving ───────────────────────────────────────────────────────────────
@@ -221,9 +227,9 @@ local function packable(name)
   }
 end
 
-local function write_pack(entries)
+local function write_pack(entries, unpackable)
   local parts, offset = {}, 0
-  local header = { entries = {} }
+  local header = { entries = {}, unpackable = unpackable }
   for _, e in ipairs(entries) do
     header.entries[#header.entries + 1] = {
       name = e.name,
@@ -274,7 +280,7 @@ function M.finish()
   for name in pairs(S.requested) do
     if package.loaded[name] ~= nil then
       names[#names + 1] = name
-      if not S.served[name] then
+      if not S.served[name] and not S.unpackable[name] then
         missing = true
       end
     end
@@ -283,27 +289,54 @@ function M.finish()
     drop() -- pack already matches this start
     return
   end
+  -- What other starts used stays packed: a start with a Java file must not
+  -- throw out the modules of one with a Go file, and the other way round.
+  local kept = {}
+  for name, e in pairs(S.index or {}) do
+    if package.loaded[name] == nil then
+      kept[#kept + 1] = { e = e, code = S.data:sub(S.base + e.off + 1, S.base + e.off + e.len) }
+    end
+  end
   drop()
   table.sort(names)
 
-  -- Build in small batches so the main loop stays responsive.
-  local entries, i = {}, 0
-  local function step()
-    for _ = 1, REBUILD_BATCH do
-      i = i + 1
-      local name = names[i]
-      if not name then
-        write_pack(entries)
-        return
-      end
+  local entries, unpackable, i, k = {}, {}, 0, 0
+  ---Pack one more module; false when there is none left.
+  local function one()
+    i = i + 1
+    local name = names[i]
+    if name then
       local ok, e = pcall(packable, name)
       if ok and e then
         entries[#entries + 1] = e
+      else
+        unpackable[#unpackable + 1] = name
       end
+      return true
     end
-    vim.schedule(step)
+    k = k + 1
+    local old = kept[k]
+    if not old or #entries >= MAX_ENTRIES then
+      return false
+    end
+    local st = uv.fs_stat(old.e.path)
+    if st and st.size == old.e.size and st.mtime.sec == old.e.sec and st.mtime.nsec == old.e.nsec then
+      entries[#entries + 1] = vim.tbl_extend("force", old.e, { code = old.code })
+    end
+    return true
   end
-  vim.schedule(step)
+
+  local function step()
+    local started = uv.hrtime()
+    repeat
+      if not one() then
+        write_pack(entries, unpackable)
+        return
+      end
+    until uv.hrtime() - started > REBUILD_SLICE_MS * 1e6
+    vim.defer_fn(step, REBUILD_PAUSE_MS)
+  end
+  vim.defer_fn(step, REBUILD_PAUSE_MS)
 end
 
 function M.stats()
