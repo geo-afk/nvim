@@ -1,6 +1,13 @@
--- A file that is busy for a moment is looked at again; a watcher that fails is reported.
+-- The file watcher of the language servers: every change is told, a busy file
+-- is looked at again, and many changes at once do not hold the editor up.
 vim.opt.runtimepath:prepend(vim.fn.getcwd())
+if vim.fn.has("win32") ~= 1 or not (vim._watch and vim._watch.active) then
+  print("LSP watch tests skipped")
+  return
+end
+
 local watch = require("utils.lsp_watch")
+local types = vim._watch.FileChangeType
 
 local function eq(actual, expected, message)
   if not vim.deep_equal(actual, expected) then
@@ -8,46 +15,98 @@ local function eq(actual, expected, message)
   end
 end
 
-local EPERM = "EPERM: operation not permitted"
-eq(watch.busy_file(EPERM .. ": C:/p/target/A.class (watching C:/p)"), "C:/p/target/A.class", "the file is found")
-eq(watch.busy_file(EPERM .. " (watching C:/p)"), nil, "a failing watcher has no file")
-eq(watch.busy_file("ENOENT: no such file or directory: C:/p/x (watching C:/p)"), nil, "other errors are not ours")
+local dir = vim.fs.normalize(vim.fn.tempname())
+vim.fn.mkdir(dir .. "/skip", "p")
+dir = vim.fs.normalize(vim.uv.fs_realpath(dir))
 
-local there = vim.fn.tempname()
-vim.fn.writefile({ "x" }, there)
-there = vim.fs.normalize(there)
-local gone = there .. "-gone"
+local function write(name, text)
+  local file = assert(io.open(dir .. "/" .. name, "w"))
+  file:write(text or "x")
+  file:close()
+end
 
-local on_error, cancelled
-local reported, changes = {}, {}
-local cancel = watch.wrap(function(_, opts)
-  on_error = opts.on_error
+local function start(rules, seen, errors)
+  return watch.watch(rules, {
+    uvflags = { recursive = true },
+    exclude_pattern = { "**/skip/**" },
+    on_error = function(err)
+      errors[#errors + 1] = err
+    end,
+  }, function(path, change)
+    seen[path] = change
+  end)
+end
+
+local function has(tbl, key)
   return function()
-    cancelled = true
+    return tbl[key] ~= nil
   end
-end)({}, {
-  on_error = function(err)
-    reported[#reported + 1] = err
-  end,
-}, function(path, change_type)
-  changes[path] = change_type
-end)
+end
 
-on_error(EPERM .. ": " .. there .. " (watching C:/p)")
-on_error(EPERM .. ": " .. gone .. " (watching C:/p)")
-on_error(EPERM .. " (watching C:/p)")
+-- Who asked for what; two that watch the same directory share it.
+local java, all, errors = {}, {}, {}
+local stop_java = start({ { path = dir, pattern = "**/*.java" } }, java, errors)
+local stop_all = start({ { path = dir, pattern = "**/*", events = { types.Created, types.Deleted } } }, all, errors)
+vim.wait(300) -- the thread has to be up
+write("A.java")
+write("b.txt")
+write("skip/C.java")
 vim.wait(3000, function()
-  return changes[there] and changes[gone]
+  return java[dir .. "/A.java"] and all[dir .. "/b.txt"]
 end)
-local types = vim._watch.FileChangeType
-eq(changes, { [there] = types.Created, [gone] = types.Deleted }, "both changes are sent")
-eq(reported, { EPERM .. " (watching C:/p)" }, "only the failing watcher is reported")
+eq(java, { [dir .. "/A.java"] = types.Created }, "only what was asked for")
+eq(all[dir .. "/b.txt"], types.Created, "a new file")
+eq(all[dir .. "/skip/C.java"], nil, "what is excluded is not told")
 
-changes = {}
-on_error(EPERM .. ": " .. there .. " (watching C:/p)")
-cancel()
-vim.wait(400)
-eq({ changes, cancelled }, { {}, true }, "nothing is sent after the watcher is stopped")
+vim.uv.fs_unlink(dir .. "/b.txt")
+vim.wait(3000, function()
+  return all[dir .. "/b.txt"] == types.Deleted
+end)
+eq(all[dir .. "/b.txt"], types.Deleted, "a deleted file")
 
-vim.fn.delete(there)
-print("LSP watch tests passed")
+write("Busy.java")
+vim.wait(3000, has(java, dir .. "/Busy.java"))
+eq(java[dir .. "/Busy.java"], types.Created, "a file that is written")
+eq(errors, {}, "and nothing failed")
+
+-- A build: every file is told, and no turn of the loop takes long.
+for i = 1, 1500 do
+  write(("Gen%d.java"):format(i))
+  if i % 10 == 0 then
+    vim.wait(1) -- another program would write them: Windows only holds so many changes
+  end
+end
+local worst, last = 0, vim.uv.hrtime()
+local timer = assert(vim.uv.new_timer())
+timer:start(0, 1, function()
+  local now = vim.uv.hrtime()
+  worst, last = math.max(worst, (now - last) / 1e6), now
+end)
+local function told()
+  local count = 0
+  for i = 1, 1500 do
+    count = count + (java[("%s/Gen%d.java"):format(dir, i)] and 1 or 0)
+  end
+  return count
+end
+vim.wait(20000, function()
+  return told() == 1500
+end, 100)
+timer:close()
+eq(told(), 1500, "every file of a build is told")
+local budget = 60 * (tonumber(vim.env.NVIM_TEST_BUDGET_FACTOR) or 1)
+assert(worst < budget, ("the loop stood still for %.0f ms"):format(worst))
+
+-- One that stops leaves the other; a directory that is not there is an error.
+stop_all()
+java = {}
+write("After.java")
+vim.wait(500)
+eq(all[dir .. "/After.java"], nil, "nothing after it was stopped")
+stop_java()
+eq(watch.active(), 0, "nothing is left behind")
+start({ { path = dir .. "/nowhere", pattern = "**/*" } }, {}, errors)()
+eq({ #errors, errors[1]:match("^ENOENT") }, { 1, "ENOENT" }, "a missing directory is reported")
+
+vim.fn.delete(dir, "rf")
+print(("LSP watch tests passed (longest turn %.0f ms)"):format(worst))
