@@ -40,6 +40,34 @@ loader.register({
 })
 assert_ok(not loader.load("test_loader.cycle_a"), "dependency cycle must fail")
 
+-- A module that is paced leaves the event that asked for it alone, and comes
+-- after what it depends on, with the event loop running in between.
+do
+  local order, turns = {}, 0
+  for _, name in ipairs({ "dep", "main" }) do
+    package.preload["test_loader.paced_" .. name] = function()
+      order[#order + 1] = name .. turns
+      return {}
+    end
+  end
+  loader.register({
+    { mod = "test_loader.paced_dep" },
+    { mod = "test_loader.paced_main", ft = "pacedtest", paced = true, deps = { "test_loader.paced_dep" } },
+  })
+  local steps = require("custom.loader.core").steps("test_loader.paced_main")
+  assert_ok(vim.deep_equal(steps, { "test_loader.paced_dep", "test_loader.paced_main" }), "dependencies come first")
+  local scheduler = require("custom.loader.scheduler")
+  for _, name in ipairs(steps) do
+    scheduler.schedule_paced(function()
+      loader.load(name)
+      turns = turns + 1
+    end)
+  end
+  assert_ok(#order == 0, "nothing loads in the event itself")
+  vim.wait(1000, function() return #order == 2 end)
+  assert_ok(vim.deep_equal(order, { "dep0", "main1" }), "one per turn: " .. vim.inspect(order))
+end
+
 -- Every key that waits for its module says what it does: until the module is
 -- loaded, the spec is all which-key has to show.
 do
