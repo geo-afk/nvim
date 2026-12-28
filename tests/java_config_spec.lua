@@ -123,11 +123,81 @@ assert_eq(summary.kind, "interface", "expected interface kind")
 assert_eq(summary.total_members, 4, "expected 4 interface methods")
 assert_ok(summary.declaration:find("extends Repository<T, ID>", 1, true) ~= nil, "expected supertype in declaration")
 
-local formatted = table.concat(java_hover.format_enriched_hover(parsed, summary), "\n")
-assert_ok(not formatted:find("jdt://", 1, true), "raw jdt:// URI must not leak into formatted hover")
-assert_ok(formatted:find("org.springframework.data:spring-data-commons:3.3.0", 1, true) ~= nil, "Maven coords missing")
-assert_ok(formatted:find("Methods (4):", 1, true) ~= nil, "member summary missing")
-assert_ok(formatted:find("Optional<T> findById(ID id)", 1, true) ~= nil, "method signature missing")
+local hover_view = require("custom.java_hover_view")
+local doc = java_hover.document(parsed, summary)
+assert_eq(doc.name, "CrudRepository", "the title is the type")
+assert_eq(doc.kind, "interface", "and its kind")
+assert_eq(doc.used_as, "CrudRepository<Book, Long>", "the type arguments where the cursor is")
+local shown = table.concat(hover_view.render(doc, 80), "\n")
+assert_ok(not shown:find("jdt://", 1, true), "raw jdt:// URI must not leak into the hover")
+assert_ok(shown:find("spring-data-commons:3.3.0 (compile)", 1, true) ~= nil, "Maven coords missing")
+assert_ok(shown:find("Methods  4", 1, true) ~= nil, "member summary missing")
+assert_ok(shown:find("Optional<T> findById(ID id)", 1, true) ~= nil, "method signature missing")
+assert_ok(shown:find("Author   Oliver Gierke, Eberhard Wolff, Jens Schauder", 1, true) ~= nil, "authors on one line")
+assert_ok(not shown:find("definition", 1, true), "keys are on the border, not in the text")
+
+-- What jdtls says of a method, a field and a variable
+local method = hover_view.signature("<R> Stream<R> java.util.stream.Stream.map(Function<? super T,? extends R> mapper)")
+assert_eq(method.owner, "java.util.stream.Stream", "the class of a method")
+assert_eq(method.text, "<R> Stream<R> map(Function<? super T,? extends R> mapper)", "a method without its class")
+assert_eq(hover_view.signature("int a.b.C.MAX = 3").text, "int MAX = 3", "a constant")
+assert_eq(hover_view.signature("List<Long> ids - a.b.C.find(int)").owner, "a.b.C.find", "where a variable is")
+assert_eq(hover_view.signature("java.util.List<E>").owner, "java.util", "the package of a type")
+
+-- Long declarations are broken where a reader would
+assert_ok(vim.deep_equal(hover_view.declaration("public final class String implements java.io.Serializable, Comparable<String>", 60), {
+  "public final class String",
+  "    implements Serializable, Comparable<String>",
+}), "implements has its own line")
+assert_ok(vim.deep_equal(hover_view.declaration("record P( @Id Long id, Map<String, Long> names)", 30), {
+  "record P(",
+  "    @Id Long id,",
+  "    Map<String, Long> names",
+  ")",
+}), "parameters one by one")
+
+-- Paragraphs are filled, code stays, sections become a table
+local text = hover_view.render({
+  context = "member",
+  body = vim.split([[
+A line that was
+broken in the source, with `code` and [a link](Foo.html#x).
+
+>
+> ```
+>      int a = 1;
+> ```
+
+* **Throws:**
+  * `X` - when \<E\> fails
+  * `Y` - never
+* **Parameters:**
+  * **o** what
+    it is
+* **See Also:**
+  * [A.b(Object \[\])](jdt://contents/a/B.java?=x/y)
+  * `C`]], "\n"),
+}, 80)
+assert_ok(vim.deep_equal(text, {
+  " A line that was broken in the source, with code and a link.",
+  "",
+  "   int a = 1;",
+  "",
+  " Params    o what it is",
+  " Throws    X - when <E> fails",
+  "           Y - never",
+  " See also  A.b(Object []) · C",
+}), "layout: " .. vim.inspect(text))
+
+-- The border says what the keys do, and less of it where there is no room
+local function words(chunks)
+  return table.concat(vim.tbl_map(function(chunk)
+    return chunk[1]
+  end, chunks))
+end
+assert_eq(words(hover_view.footer(80, false)), " K enter · gd definition · gri implementations ", "keys")
+assert_eq(words(hover_view.footer(80, true, "35%")), " q close · gd definition · gri implementations · 35% ", "inside")
+assert_eq(words(hover_view.footer(30, false)), " K enter · gd definition ", "a narrow window")
 
 -- 7. Verify custom.java_build auto-detects Maven vs Gradle and hides inactive build tool keys
 local java_build = require("custom.java_build")

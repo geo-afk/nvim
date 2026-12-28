@@ -6,14 +6,15 @@
 --    2. Fetching class/interface source (via java/classFileContents or disk)
 --       and summarizing declaration headers, annotations, supertypes, and
 --       key methods using Treesitter's Java parser
---    3. Formatting Javadoc tags cleanly and stripping noisy jdt:// links
---    4. Rendering in a rounded, focusable floating window with concealcursor=nc
+--    3. Handing the parts to custom.java_hover_view, which lays them out
 -- =============================================================================
+
+local view = require("custom.java_hover_view")
 
 local M = {}
 
 local MAX_CACHE_ENTRIES = 80
-local MAX_SUMMARY_MEMBERS = 12
+local MAX_SUMMARY_MEMBERS = 8
 
 local source_cache = {}
 local source_cache_order = {}
@@ -263,6 +264,35 @@ local function extract_method_signature(node, source)
   return compact_ws(table.concat(lines, " "))
 end
 
+---A method or constructor for the list of members: without `public` and
+---annotations, which are the same for all of them. Private ones are left out.
+---@param node TSNode
+---@param source string
+---@return { text: string, deprecated: boolean, public: boolean }|nil
+local function summarize_member(node, source)
+  local modifiers = ""
+  for child in node:iter_children() do
+    if child:type() == "modifiers" then
+      modifiers = node_text(child, source)
+      break
+    end
+  end
+  local text = extract_method_signature(node, source)
+  local words = modifiers:gsub("%b()", ""):gsub("@[%w_$.]+", "")
+  if text == "" or words:find("%f[%w]private%f[%W]") then
+    return nil
+  end
+  text = text:gsub("@[%w_$.]+%b()%s*", ""):gsub("@[%w_$.]+%s*", "")
+  for _, word in ipairs({ "public", "final", "native", "synchronized" }) do
+    text = text:gsub("%f[%w]" .. word .. "%f[%W]%s*", "", 1)
+  end
+  return {
+    text = view.short_names(compact_ws(text)),
+    deprecated = modifiers:find("@Deprecated", 1, true) ~= nil,
+    public = words:find("%f[%w]public%f[%W]") ~= nil,
+  }
+end
+
 ---Inspect Java source with Treesitter and summarize the target type and its members.
 ---@param source string
 ---@param target_name? string
@@ -297,14 +327,14 @@ function M.summarize_java_source(source, target_name)
     for child in body:iter_children() do
       local ctype = child:type()
       if ctype == "method_declaration" or ctype == "constructor_declaration" then
-        local sig = extract_method_signature(child, source)
-        if sig ~= "" and not sig:match("^private%s+") then
-          members[#members + 1] = sig
+        local member = summarize_member(child, source)
+        if member then
+          members[#members + 1] = member
         end
       elseif ctype == "enum_constant" then
         local cname = node_text(child:field("name")[1], source)
         if cname ~= "" then
-          members[#members + 1] = cname
+          members[#members + 1] = { text = cname, deprecated = false, public = true }
         end
       end
     end
@@ -362,9 +392,6 @@ function M.parse_hover_markdown(raw_md)
         file_loc = (rel ~= "" and rel or label or fname) .. (line_no and (":" .. line_no) or "")
       end
     else
-      -- Replace inline jdt:// and file:// markdown links with readable code chips
-      line = line:gsub("%[([^%]]+)%]%(jdt://[^%)]+%)", "`%1`")
-      line = line:gsub("%[([^%]]+)%]%(file://[^%)]+%)", "`%1`")
       line = decode_entities(line)
       body_lines[#body_lines + 1] = line
     end
@@ -388,104 +415,67 @@ function M.parse_hover_markdown(raw_md)
   }
 end
 
----Render enriched markdown lines from parsed jdtls hover + optional Treesitter summary.
+---The document that custom.java_hover_view shows, from what jdtls said and a
+---summary of the type's source.
 ---@param parsed table
 ---@param summary? table
----@return string[] lines
-function M.format_enriched_hover(parsed, summary)
-  local out = {}
+---@return JavaHoverDoc
+function M.document(parsed, summary)
+  local info = parsed.jdt_info
+  local doc = { body = parsed.body_lines or {}, context = "member" }
 
-  local function add_blank()
-    if #out > 0 and out[#out] ~= "" then
-      out[#out + 1] = ""
-    end
-  end
-
-  -- 1. Header / Declaration
-  out[#out + 1] = "```java"
+  local said = parsed.signature and view.signature(parsed.signature) or nil
   if summary and summary.declaration and summary.declaration ~= "" then
-    for _, ann in ipairs(summary.annotations or {}) do
-      out[#out + 1] = ann
+    doc.context = "type"
+    doc.name, doc.kind = summary.name, summary.kind == "@interface" and "annotation" or summary.kind
+    doc.declaration, doc.annotations = summary.declaration, summary.annotations
+    doc.owner = said and said.owner or info and info.package
+    -- List<Book>, where the declaration says List<E>.
+    local here = said and said.text:match("(<.*>)%s*$")
+    local declared = summary.declaration:match("%f[%w_$]" .. vim.pesc(summary.name) .. "(%b<>)")
+    if here and here ~= declared then
+      doc.used_as = summary.name .. here
     end
-    out[#out + 1] = summary.declaration
-    if parsed.signature and not parsed.signature:find(summary.name, 1, true) then
-      out[#out + 1] = "// " .. parsed.signature:gsub("\n", " ")
+    -- Of a library only what can be called from outside; members of an
+    -- interface are public without saying so.
+    local members = summary.members
+    if info and summary.kind ~= "interface" and summary.kind ~= "enum" and summary.kind ~= "@interface" then
+      members = vim.tbl_filter(function(member)
+        return member.public
+      end, members)
     end
-  elseif parsed.signature and parsed.signature ~= "" then
-    for _, sline in ipairs(vim.split(parsed.signature, "\n", { plain = true })) do
-      out[#out + 1] = sline
+    if #members > 0 then
+      doc.members = {
+        label = summary.kind == "enum" and "Constants" or "Methods",
+        list = vim.list_slice(members, 1, MAX_SUMMARY_MEMBERS),
+        total = #members,
+      }
+    end
+  elseif said then
+    doc.declaration, doc.name, doc.owner = said.text, said.name, said.owner
+    local class = said.owner and said.owner:match("([%w_$]+)$")
+    if said.callable then
+      doc.kind = class == said.name and "constructor" or "method"
+    elseif said.text:find(" ", 1, true) then
+      doc.kind = parsed.signature:find(" - ", 1, true) and "variable" or "field"
     end
   end
-  out[#out + 1] = "```"
 
-  -- 2. Resolved type arguments if parameterized (e.g. CrudRepository<Book, Long>)
-  if parsed.signature and summary and summary.declaration then
-    local sig_first = parsed.signature:match("^([^\r\n]+)") or ""
-    if sig_first:find("<", 1, true) and sig_first ~= summary.declaration then
-      add_blank()
-      out[#out + 1] = ("**Instantiated:** `%s`"):format(sig_first)
-    end
-  end
-
-  -- 3. Javadoc body (cleaned)
-  if parsed.body_lines and #parsed.body_lines > 0 then
-    add_blank()
-    for _, l in ipairs(parsed.body_lines) do
-      out[#out + 1] = l
-    end
-  end
-
-  -- 4. API / Member summary when hovering a type
-  if summary and summary.members and #summary.members > 0 then
-    add_blank()
-    local label = summary.kind == "enum" and "Constants" or "Methods"
-    out[#out + 1] = ("**%s (%d):**"):format(label, summary.total_members)
-    out[#out + 1] = "```java"
-    local limit = math.min(#summary.members, MAX_SUMMARY_MEMBERS)
-    for i = 1, limit do
-      out[#out + 1] = summary.members[i]
-    end
-    if summary.total_members > limit then
-      out[#out + 1] = ("// ... +%d more (press gd to view full source)"):format(summary.total_members - limit)
-    end
-    out[#out + 1] = "```"
-  end
-
-  -- 5. Clean Source / Maven / File Metadata
-  local meta = {}
-  if parsed.jdt_info then
-    local info = parsed.jdt_info
-    if info.fqn then
-      meta[#meta + 1] = ("- **Type:** `%s`"):format(info.fqn)
-    end
+  if info then
+    local place = {}
     if info.artifact then
-      local scope_tag = info.scope and (" `[" .. info.scope .. "]`") or ""
-      meta[#meta + 1] = ("- **Maven:** `%s`%s"):format(info.artifact, scope_tag)
+      place[#place + 1] = info.artifact .. (info.scope and " (" .. info.scope .. ")" or "")
+    elseif info.container then
+      place[#place + 1] = info.container
     end
-    if info.container then
-      local loc = info.container
-      if info.file then
-        loc = loc .. " · `" .. info.file .. "`"
-      end
-      if info.line then
-        loc = loc .. (" (line %d)"):format(info.line)
-      end
-      meta[#meta + 1] = ("- **Source:** `%s`"):format(loc:gsub("`", ""))
+    if info.file then
+      place[#place + 1] = info.file .. (info.line and ":" .. info.line or "")
     end
-  elseif parsed.file_loc then
-    meta[#meta + 1] = ("- **Source:** `%s`"):format(parsed.file_loc)
+    doc.source = #place > 0 and table.concat(place, " · ") or nil
+  else
+    doc.source = parsed.file_loc
   end
-
-  if #meta > 0 then
-    add_blank()
-    out[#out + 1] = "---"
-    vim.list_extend(out, meta)
-  end
-
-  add_blank()
-  out[#out + 1] = "_`gd` definition  ·  `gi` implementations  ·  `K` focus/scroll  ·  `q` close_"
-
-  return out
+  return doc
 end
 
 local function extract_raw_markdown(contents)
@@ -502,7 +492,7 @@ local function extract_raw_markdown(contents)
   return table.concat(md_lines, "\n")
 end
 
-local function show_hover_float(lines, range, bufnr, client)
+local function show_hover_float(doc, range, bufnr, client)
   local hover_ns = vim.api.nvim_create_namespace("custom.java_hover")
   if range and vim.api.nvim_buf_is_valid(bufnr) then
     local start_idx = vim.lsp.util._get_line_byte_from_position(bufnr, range.start, client.offset_encoding)
@@ -513,34 +503,15 @@ local function show_hover_float(lines, range, bufnr, client)
     }, { priority = vim.hl.priorities.user })
   end
 
-  local float_buf, float_win = vim.lsp.util.open_floating_preview(lines, "markdown", {
-    border = "rounded",
-    focusable = true,
+  return view.open(doc, {
+    bufnr = bufnr,
     focus_id = "textDocument/hover",
-    title = "  Java Documentation ",
-    title_pos = "center",
-    max_width = math.min(96, math.max(56, math.floor(vim.o.columns * 0.72))),
-    max_height = math.min(34, math.max(16, math.floor(vim.o.lines * 0.65))),
+    on_close = function()
+      if vim.api.nvim_buf_is_valid(bufnr) then
+        vim.api.nvim_buf_clear_namespace(bufnr, hover_ns, 0, -1)
+      end
+    end,
   })
-
-  if float_win and vim.api.nvim_win_is_valid(float_win) then
-    -- Keep markdown code fences and bold markers concealed even when navigating inside the float.
-    pcall(vim.api.nvim_set_option_value, "conceallevel", 2, { scope = "local", win = float_win })
-    pcall(vim.api.nvim_set_option_value, "concealcursor", "nc", { scope = "local", win = float_win })
-
-    vim.api.nvim_create_autocmd("WinClosed", {
-      pattern = tostring(float_win),
-      once = true,
-      callback = function()
-        if vim.api.nvim_buf_is_valid(bufnr) then
-          vim.api.nvim_buf_clear_namespace(bufnr, hover_ns, 0, -1)
-        end
-        return true
-      end,
-    })
-  end
-
-  return float_buf, float_win
 end
 
 local function focus_existing_hover(bufnr)
@@ -605,6 +576,8 @@ local function resolve_definition_source(client, bufnr, def_params, target_name,
   end, bufnr)
 end
 
+local latest = 0 -- of the requests; an answer to an earlier one is not shown
+
 ---Invoke enhanced Java hover on the current cursor position.
 ---@param bufnr? integer
 function M.hover(bufnr)
@@ -621,11 +594,13 @@ function M.hover(bufnr)
     return
   end
 
+  latest = latest + 1
+  local request = latest
   local cursor = vim.api.nvim_win_get_cursor(0)
   local params = vim.lsp.util.make_position_params(0, client.offset_encoding)
 
   client:request("textDocument/hover", params, function(err, result)
-    if not vim.api.nvim_buf_is_valid(bufnr) or vim.api.nvim_get_current_buf() ~= bufnr then
+    if request ~= latest or not vim.api.nvim_buf_is_valid(bufnr) or vim.api.nvim_get_current_buf() ~= bufnr then
       return
     end
     local now_cursor = vim.api.nvim_win_get_cursor(0)
@@ -648,7 +623,11 @@ function M.hover(bufnr)
     local symbol_name, is_callable = parse_hover_signature(parsed.signature)
 
     local function finish(source_text, extra_meta)
-      if not vim.api.nvim_buf_is_valid(bufnr) or vim.api.nvim_get_current_buf() ~= bufnr then
+      if request ~= latest or not vim.api.nvim_buf_is_valid(bufnr) or vim.api.nvim_get_current_buf() ~= bufnr then
+        return
+      end
+      -- The source of a type may take a while: the cursor may be elsewhere.
+      if not vim.deep_equal(vim.api.nvim_win_get_cursor(0), cursor) then
         return
       end
       if extra_meta then
@@ -661,8 +640,7 @@ function M.hover(bufnr)
         summary = M.summarize_java_source(source_text, symbol_name)
       end
 
-      local lines = M.format_enriched_hover(parsed, summary)
-      show_hover_float(lines, result.range, bufnr, client)
+      show_hover_float(M.document(parsed, summary), result.range, bufnr, client)
     end
 
     if parsed.jdt_info and parsed.jdt_info.base_uri and not is_callable then
