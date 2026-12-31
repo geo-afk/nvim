@@ -244,6 +244,14 @@ loader.register({
     end,
   },
   {
+    mod = "custom.diffbandit",
+    cmd = { "DiffBandit", "DiffBanditInstall" },
+    keys = { { "<leader>gv", desc = "DiffBandit" } },
+    config = function(diffbandit)
+      diffbandit.setup()
+    end,
+  },
+  {
     mod = "custom.explorer",
     cmd = { "Explorer", "ExplorerReveal", "ExplorerProjects", "ExplorerProjectPin", "ExplorerUnsaved" },
     keys = { { "<leader>e", desc = "Toggle explorer" } },

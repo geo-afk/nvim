@@ -50,6 +50,8 @@ modules** that replace or extend the stock editor experience.
   - build the Treesitter parsers, which are installed on first use
 - `lazygit`
   - required for `<leader>gg`
+- `diffbandit`
+  - used by `<leader>gv`, which offers to install it (with `mise` or `cargo`)
 - `glow`
   - required for Markdown preview features (`<leader>ip`)
 
@@ -128,7 +130,9 @@ Inside Neovim:
     │   └── options.lua
     ├── custom/
     │   ├── autoclose/
+    │   ├── diffbandit.lua
     │   ├── fold_imports.lua
+    │   ├── git_tui.lua                ← lazygit and diffbandit open through this
     │   ├── glow.lua
     │   ├── lazygit.lua
     │   ├── codelens.lua
@@ -227,6 +231,16 @@ Keeps large files from freezing Neovim. The limits are at the top of
 - **4 MB and up, or minified** (over 256 KB, lines of 1000+ bytes on average):
   opened in light mode, without Treesitter, language servers or linting.
 - `:BigFileFull` turns those on for the current file.
+
+### `custom.diffbandit`
+[DiffBandit](https://github.com/CoreyKaylor/diffbandit) in a floating terminal: diffs
+side by side, staging, commit graph, 3-way merge. If it is missing, you are asked how to
+install it.
+- `<leader>gv` shows the repository's changes; `?` lists its keys, `q` quits.
+- `:DiffBandit log`, `:DiffBandit compare main`, `:DiffBandit diff % other.lua` and the
+  rest of its command line work too.
+- `:DiffBanditInstall` installs it again, or a newer version.
+- Its `E` key needs the separate plugin diffbandit.nvim, which is not installed.
 
 ### `custom.fold_imports`
 Folds the imports of a file when it is opened (Go, Java, Groovy, Python, JS/TS, Lua
