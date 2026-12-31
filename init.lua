@@ -176,6 +176,15 @@ loader.register({
     end,
   },
   {
+    mod = "custom.fold_imports",
+    defer = true,
+    cmd = "FoldImports",
+    keys = { { "<leader>ui", desc = "Toggle import folds" } },
+    config = function(fold_imports)
+      fold_imports.setup()
+    end,
+  },
+  {
     mod = "custom.glow",
     ft = "markdown",
     cmd = { "GlowPreview", "GlowURL", "GlowTUI", "GlowTUICwd", "GlowAutoToggle", "GlowVisual" },

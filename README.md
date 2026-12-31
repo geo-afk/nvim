@@ -128,6 +128,7 @@ Inside Neovim:
     │   └── options.lua
     ├── custom/
     │   ├── autoclose/
+    │   ├── fold_imports.lua
     │   ├── glow.lua
     │   ├── lazygit.lua
     │   ├── codelens.lua
@@ -226,6 +227,15 @@ Keeps large files from freezing Neovim. The limits are at the top of
 - **4 MB and up, or minified** (over 256 KB, lines of 1000+ bytes on average):
   opened in light mode, without Treesitter, language servers or linting.
 - `:BigFileFull` turns those on for the current file.
+
+### `custom.fold_imports`
+Folds the imports of a file when it is opened (Go, Java, Groovy, Python, JS/TS, Lua
+`require`s, CSS/SCSS, C/C++ includes; C++ once its parser is installed).
+- `<leader>ui` or `:FoldImports` opens and closes them; so do `zo`, `zc` and `za`.
+- A fold you opened stays open. A closed one takes in imports added next to it on save.
+- Blocks under 3 lines, and one the cursor was put in, are not folded.
+- `auto`, `min_lines`, `key` and `languages` are at the top of
+  `lua/custom/fold_imports.lua`.
 
 ### `custom.lightbulb`
 
