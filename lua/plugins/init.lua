@@ -258,18 +258,7 @@ loader.register({
       { "<leader>js", desc = "Spring Boot symbols" },
     },
   },
-  {
-    mod = "plugins.markdown",
-    ft = { "markdown", "html", "yaml", "latex", "typst" },
-    keys = {
-      { "<leader>m", group = "Markview", icon = { icon = "󰽉 ", hl = "MiniIconsYellow" } },
-      { "<leader>mv", desc = "Toggle Markview" },
-      { "<leader>ms", desc = "Toggle split preview" },
-      { "<leader>mh", desc = "Toggle hybrid mode" },
-      { "<leader>me", desc = "Enable Markview" },
-      { "<leader>md", desc = "Disable Markview" },
-    },
-  },
+  { mod = "plugins.markdown", ft = "markdown" }, -- sets its own keys, per buffer
   -- LSP and completion stack.
   {
     -- Must NOT be lazy: mason-tool-installer arms its `ensure_installed` run
